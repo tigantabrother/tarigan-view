@@ -218,7 +218,7 @@ export function FloatingMobileDrawBar() {
   const activeDef = TOOLS.find((t) => t.id === activeDrawingTool);
 
   return (
-    <div className="pointer-events-none fixed bottom-[82px] left-3 right-3 z-30 flex flex-col items-start gap-2.5 min-[480px]:hidden">
+    <div className="pointer-events-none fixed bottom-[114px] left-2.5 right-2.5 z-30 flex flex-col items-start gap-2 min-[480px]:hidden">
       {trayOpen && (
         <div
           role="dialog"

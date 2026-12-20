@@ -73,7 +73,11 @@ const AO_PANE_ID = 'ao_pane';
 const STOCH_RSI_PANE_ID = 'stoch_rsi_pane';
 const CANDLE_PANE_ID = 'candle_pane';
 
-function buildChartStyles(theme: ThemeMode, view: ChartViewConfig): DeepPartial<Styles> {
+function buildChartStyles(
+  theme: ThemeMode,
+  view: ChartViewConfig,
+  isCompact = false,
+): DeepPartial<Styles> {
   const isDark = theme === 'dark';
   const gridColor = isDark ? '#1A2B23' : '#EAE2D2';
   const textColor = isDark ? '#F6F0E3' : '#102E24';
@@ -154,19 +158,19 @@ function buildChartStyles(theme: ThemeMode, view: ChartViewConfig): DeepPartial<
         },
       },
       tooltip: {
-        showRule: 'always' as TooltipShowRule,
+        showRule: (isCompact ? 'follow_cross' : 'always') as TooltipShowRule,
         showType: 'standard' as TooltipShowType,
         showName: true,
-        showParams: true,
+        showParams: !isCompact,
         text: {
-          size: 11,
+          size: isCompact ? 9.5 : 11,
           family: monoFont,
           weight: 'normal',
           color: mutedText,
-          marginTop: 4,
-          marginRight: 8,
+          marginTop: isCompact ? 2 : 4,
+          marginRight: isCompact ? 4 : 8,
           marginBottom: 0,
-          marginLeft: 8,
+          marginLeft: isCompact ? 4 : 8,
         },
       },
     },
@@ -174,7 +178,13 @@ function buildChartStyles(theme: ThemeMode, view: ChartViewConfig): DeepPartial<
       show: true,
       axisLine: { show: true, color: borderColor, size: 1 },
       tickLine: { show: true, length: 3, color: borderColor, size: 1 },
-      tickText: { show: true, color: mutedText, size: 11, family: monoFont, weight: 'normal' },
+      tickText: {
+        show: true,
+        color: mutedText,
+        size: isCompact ? 9.5 : 11,
+        family: monoFont,
+        weight: 'normal',
+      },
     },
     yAxis: {
       show: true,
@@ -182,7 +192,13 @@ function buildChartStyles(theme: ThemeMode, view: ChartViewConfig): DeepPartial<
       reverse: view.yAxisReverse,
       axisLine: { show: true, color: borderColor, size: 1 },
       tickLine: { show: true, length: 3, color: borderColor, size: 1 },
-      tickText: { show: true, color: textColor, size: 11, family: monoFont, weight: 'normal' },
+      tickText: {
+        show: true,
+        color: textColor,
+        size: isCompact ? 10 : 11,
+        family: monoFont,
+        weight: 'normal',
+      },
     },
     separator: {
       size: 1,
@@ -361,6 +377,9 @@ export default function ChartInstance({
   const [badgeTopPx, setBadgeTopPx] = useState<number | null>(null);
   const [ratioPopoverOpen, setRatioPopoverOpen] = useState(false);
   const [ratioInput, setRatioInput] = useState('');
+  const [isCompactWidth, setIsCompactWidth] = useState(false);
+  const yAxisDragRef = useRef<{ active: boolean; lastY: number } | null>(null);
+  const isCompactRef = useRef(false);
   const [contextMenu, setContextMenu] = useState<{
     overlayId: string;
     overlayName: string;
@@ -632,8 +651,12 @@ export default function ChartInstance({
       kcRef = kc;
       registerCustomChartsAssets(kc);
 
+      const initCompact = containerRef.current.clientWidth > 0 && containerRef.current.clientWidth < 560;
+      isCompactRef.current = initCompact;
+      setIsCompactWidth(initCompact);
+
       const chart = kc.init(containerRef.current, {
-        styles: buildChartStyles(themeRef.current, viewRef.current),
+        styles: buildChartStyles(themeRef.current, viewRef.current, initCompact),
         thousandsSeparator: ',',
       });
       if (!chart) return;
@@ -649,6 +672,13 @@ export default function ChartInstance({
 
       resizeObserver = new ResizeObserver(() => {
         chart.resize();
+        const width = containerRef.current?.clientWidth ?? 0;
+        const nextCompact = width > 0 && width < 560;
+        if (nextCompact !== isCompactRef.current) {
+          isCompactRef.current = nextCompact;
+          setIsCompactWidth(nextCompact);
+          chart.setStyles(buildChartStyles(themeRef.current, viewRef.current, nextCompact));
+        }
         const v = viewRef.current;
         if (v.lockRatio && v.lockedPricePerBar && v.lockedPricePerBar > 0) {
           applyLockedPriceToBarRatio(chart, v.lockedPricePerBar);
@@ -688,8 +718,8 @@ export default function ChartInstance({
       e.stopPropagation();
       const factor = e.deltaY > 0 ? 1.12 : 0.89;
       const nextRatio = zoomVerticalYAxis(chart, factor);
-      if (viewRef.current.lockRatio && nextRatio !== null) {
-        updatePaneView(pane.id, { lockedPricePerBar: nextRatio });
+      if (nextRatio !== null && nextRatio > 0) {
+        updatePaneView(pane.id, { lockRatio: true, lockedPricePerBar: nextRatio });
       }
     };
     el.addEventListener('wheel', onWheel, { passive: false, capture: true });
@@ -700,7 +730,7 @@ export default function ChartInstance({
   useEffect(() => {
     const chart = chartRef.current;
     if (!chartReady || !chart) return;
-    chart.setStyles(buildChartStyles(theme, pane.view));
+    chart.setStyles(buildChartStyles(theme, pane.view, isCompactWidth));
     try {
       chart.overrideIndicator(
         { name: 'AUTO_FIB', extendData: { assetType: pane.assetType, theme } },
@@ -720,7 +750,7 @@ export default function ChartInstance({
     if (pane.view.lockRatio && pane.view.lockedPricePerBar && pane.view.lockedPricePerBar > 0) {
       applyLockedPriceToBarRatio(chart, pane.view.lockedPricePerBar);
     }
-  }, [chartReady, theme, pane.assetType, pane.view]);
+  }, [chartReady, theme, pane.assetType, pane.view, isCompactWidth]);
 
   // Sync indicators to chart instance
   useEffect(() => {
@@ -1255,6 +1285,65 @@ export default function ChartInstance({
         : pane.view.lockedPricePerBar.toPrecision(3)
       : '';
 
+  const handleYAxisPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!chartRef.current) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    yAxisDragRef.current = { active: true, lastY: e.clientY };
+  };
+
+  const handleYAxisPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = yAxisDragRef.current;
+    const chart = chartRef.current;
+    if (!drag?.active || !chart) return;
+    e.preventDefault();
+    const dy = e.clientY - drag.lastY;
+    drag.lastY = e.clientY;
+    if (Math.abs(dy) < 0.5) return;
+    // Dragging down expands price range (compresses candles), dragging up tightens range
+    const factor = Math.exp(dy * 0.008);
+    const nextRatio = zoomVerticalYAxis(chart, factor);
+    if (nextRatio !== null && nextRatio > 0) {
+      viewRef.current = {
+        ...viewRef.current,
+        lockRatio: true,
+        lockedPricePerBar: nextRatio,
+      };
+    }
+    updateCountdownBadgePosition();
+  };
+
+  const handleYAxisPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!yAxisDragRef.current?.active) return;
+    yAxisDragRef.current = null;
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // Ignore release errors
+    }
+    const ratio = viewRef.current.lockedPricePerBar;
+    if (ratio !== null && ratio > 0) {
+      updatePaneView(pane.id, { lockRatio: true, lockedPricePerBar: ratio });
+    }
+  };
+
+  const handleYAxisDoubleClick = () => {
+    if (!chartRef.current) return;
+    updatePaneView(pane.id, { lockRatio: false, lockedPricePerBar: null });
+    resetYAxisAutoScale(chartRef.current);
+  };
+
+  const handleStepVerticalZoom = (scaleFactor: number) => {
+    if (!chartRef.current) return;
+    const nextRatio = zoomVerticalYAxis(chartRef.current, scaleFactor);
+    if (nextRatio !== null && nextRatio > 0) {
+      updatePaneView(pane.id, { lockRatio: true, lockedPricePerBar: nextRatio });
+      setRatioInput(nextRatio >= 1 ? nextRatio.toFixed(2) : nextRatio.toPrecision(4));
+      updateCountdownBadgePosition();
+    }
+  };
+
   return (
     <div
       onMouseDown={onSelect}
@@ -1268,15 +1357,34 @@ export default function ChartInstance({
           : 'min-[480px]:border-[var(--tv-border)]'
       }`}
     >
-      {/* Spacious Modern OHLC + Status Bar */}
-      <div className="pointer-events-none z-10 flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-[var(--tv-border)] bg-[var(--tv-surface)]/55 px-3.5 py-2 text-[12px] leading-tight">
-        <span className="font-serif-editorial text-[14px] font-semibold tracking-tight text-[var(--tv-text)]">
+      {/* Compact Modern OHLC + Status Bar */}
+      <div className="pointer-events-none z-10 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 border-b border-[var(--tv-border)] bg-[var(--tv-surface)]/55 px-2.5 py-1.5 text-[11px] leading-tight sm:gap-x-3 sm:gap-y-1 sm:px-3.5 sm:py-2 sm:text-[12px]">
+        <span className="font-serif-editorial text-[13px] font-semibold tracking-tight text-[var(--tv-text)] sm:text-[14px]">
           {showPaneHeader
             ? `${formatDisplayName(pane.symbol, pane.assetType)} · ${pane.timeframe}`
             : formatDisplayName(pane.symbol, pane.assetType)}
         </span>
+        <div className="ml-auto flex items-center gap-1.5 font-mono text-[10px] tabular-nums sm:order-last sm:gap-2 sm:text-[11px]">
+          {isPinnedOnThisPane && (
+            <span className="rounded-full border border-[var(--tv-gold)]/35 bg-[var(--tv-gold)]/15 px-2 py-0.5 font-sans text-[9.5px] font-semibold text-[var(--tv-gold)] sm:px-2.5 sm:text-[10px]">
+              Tick pinned
+            </span>
+          )}
+          <span
+            className="rounded-full border border-[var(--tv-border)] bg-[var(--tv-bg)]/80 px-1.5 py-0.5 text-[9.5px] text-[var(--tv-muted)] sm:px-2 sm:text-[10px]"
+            title="Candle close countdown"
+          >
+            {countdown}
+          </span>
+          <span
+            className={`inline-flex items-center gap-1 rounded-full border border-[var(--tv-border)] bg-[var(--tv-bg)]/80 px-1.5 py-0.5 text-[9.5px] font-medium sm:gap-1.5 sm:px-2 sm:text-[10px] ${statusMeta.textClass}`}
+          >
+            <span className={`h-1.5 w-1.5 rounded-full ${statusMeta.dot}`} />
+            {statusMeta.text}
+          </span>
+        </div>
         {displayCandle && (
-          <div className="flex flex-wrap items-center gap-x-2.5 font-mono text-[11px] text-[var(--tv-muted)] tabular-nums">
+          <div className="flex w-full flex-wrap items-center gap-x-2 font-mono text-[10px] text-[var(--tv-muted)] tabular-nums sm:w-auto sm:gap-x-2.5 sm:text-[11px]">
             <span>
               O <span className={`font-medium ${candleColorClass}`}>{formatPrice(displayCandle.open, pane.assetType)}</span>
             </span>
@@ -1294,25 +1402,6 @@ export default function ChartInstance({
             </span>
           </div>
         )}
-        <div className="ml-auto flex items-center gap-2 font-mono text-[11px] tabular-nums">
-          {isPinnedOnThisPane && (
-            <span className="rounded-full border border-[var(--tv-gold)]/35 bg-[var(--tv-gold)]/15 px-2.5 py-0.5 font-sans text-[10px] font-semibold text-[var(--tv-gold)]">
-              Tick pinned
-            </span>
-          )}
-          <span
-            className="rounded-full border border-[var(--tv-border)] bg-[var(--tv-bg)]/80 px-2 py-0.5 text-[10px] text-[var(--tv-muted)]"
-            title="Candle close countdown"
-          >
-            {countdown}
-          </span>
-          <span
-            className={`inline-flex items-center gap-1.5 rounded-full border border-[var(--tv-border)] bg-[var(--tv-bg)]/80 px-2 py-0.5 text-[10px] font-medium ${statusMeta.textClass}`}
-          >
-            <span className={`h-1.5 w-1.5 rounded-full ${statusMeta.dot}`} />
-            {statusMeta.text}
-          </span>
-        </div>
       </div>
 
       {/* Pick-tick-mode Banner */}
@@ -1339,6 +1428,23 @@ export default function ChartInstance({
           className={`h-full w-full ${
             (activeDrawingTool && isActive) || (pickTickMode && isActive) ? 'cursor-crosshair' : ''
           }`}
+        />
+
+        {/* Direct touch/mouse Y-axis drag strip for manual price scaling (double-tap resets Auto) */}
+        <div
+          role="slider"
+          aria-label="Drag vertically to scale price axis"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={50}
+          tabIndex={-1}
+          title="Drag vertical untuk atur skala harga manual · Double-click untuk Auto"
+          onPointerDown={handleYAxisPointerDown}
+          onPointerMove={handleYAxisPointerMove}
+          onPointerUp={handleYAxisPointerUp}
+          onPointerCancel={handleYAxisPointerUp}
+          onDoubleClick={handleYAxisDoubleClick}
+          className="absolute bottom-7 right-0 top-0 z-[15] w-[58px] cursor-ns-resize touch-none select-none sm:w-[68px]"
         />
 
         {/* TradingView-style subtle bottom-left TV x Karo watermark */}
@@ -1449,8 +1555,8 @@ export default function ChartInstance({
       </div>
 
       {/* Floating-Pill View Control Bar (Zoom, Lock Ratio, Auto, Log, %, Inv, Reset) */}
-      <div className="relative z-10 flex shrink-0 items-center justify-between gap-2 border-t border-[var(--tv-border)] bg-[var(--tv-surface)]/45 px-3 py-1.5 text-[11px] select-none">
-        <div className="flex items-center gap-2">
+      <div className="relative z-10 flex shrink-0 items-center justify-between gap-1.5 overflow-x-auto border-t border-[var(--tv-border)] bg-[var(--tv-surface)]/45 px-2 py-1.5 text-[11px] select-none sm:gap-2 sm:px-3">
+        <div className="flex shrink-0 items-center gap-1.5">
           <div className="inline-flex items-center gap-0.5 rounded-xl border border-[var(--tv-border)] bg-[var(--tv-bg)] p-0.5">
             <button
               type="button"
@@ -1488,15 +1594,15 @@ export default function ChartInstance({
             </button>
           </div>
           <span className="hidden text-[11px] text-[var(--tv-muted)] lg:inline">
-            Shift+Scroll for Y-zoom
+            Drag Y-axis or Shift+Scroll
           </span>
         </div>
 
-        <div className="relative inline-flex items-center gap-0.5 rounded-xl border border-[var(--tv-border)] bg-[var(--tv-bg)] p-0.5">
+        <div className="relative inline-flex shrink-0 items-center gap-0.5 rounded-xl border border-[var(--tv-border)] bg-[var(--tv-bg)] p-0.5">
           <button
             type="button"
             onClick={handleToggleLockRatio}
-            className={`flex h-6 items-center gap-1 rounded-lg px-2 text-[11px] font-medium transition-colors ${
+            className={`flex h-6 items-center gap-1 rounded-lg px-1.5 text-[10.5px] font-medium transition-colors sm:px-2 sm:text-[11px] ${
               pane.view.lockRatio
                 ? 'bg-[var(--tv-gold)]/20 text-[var(--tv-gold)]'
                 : 'text-[var(--tv-muted)] hover:bg-[var(--tv-hover)] hover:text-[var(--tv-text)]'
@@ -1507,41 +1613,24 @@ export default function ChartInstance({
             <span>Lock</span>
           </button>
 
-          {pane.view.lockRatio && formattedRatio && (
-            <button
-              type="button"
-              onClick={() => {
-                setRatioInput(String(pane.view.lockedPricePerBar ?? ''));
-                setRatioPopoverOpen((v) => !v);
-              }}
-              className="h-6 rounded-lg px-1.5 font-mono text-[10px] text-[var(--tv-gold)] tabular-nums hover:bg-[var(--tv-hover)]"
-              title="Edit locked price-to-bar ratio"
-            >
-              {formattedRatio}
-            </button>
-          )}
-
-          {ratioPopoverOpen && (
-            <form
-              onSubmit={handleApplyCustomRatio}
-              className="tv-glass absolute bottom-9 right-0 z-40 flex items-center gap-1.5 rounded-xl p-2"
-            >
-              <input
-                type="number"
-                step="any"
-                value={ratioInput}
-                onChange={(e) => setRatioInput(e.target.value)}
-                className="h-7 w-24 rounded-lg border border-[var(--tv-border-strong)] bg-[var(--tv-bg)] px-2 font-mono text-[11px] text-[var(--tv-text)] tabular-nums"
-                placeholder="Ratio"
-              />
-              <button
-                type="submit"
-                className="h-7 rounded-lg bg-[var(--tv-cta)] px-2.5 text-[11px] font-semibold text-[var(--tv-cta-fg)] hover:bg-[var(--tv-cta-hover)]"
-              >
-                Set
-              </button>
-            </form>
-          )}
+          <button
+            type="button"
+            onClick={() => {
+              const cur =
+                pane.view.lockedPricePerBar ??
+                (chartRef.current ? capturePriceToBarRatio(chartRef.current) : null);
+              if (cur !== null && cur > 0) {
+                setRatioInput(cur >= 1 ? cur.toFixed(2) : cur.toPrecision(4));
+              }
+              setRatioPopoverOpen((v) => !v);
+            }}
+            className={`h-6 rounded-lg px-1.5 font-mono text-[10px] tabular-nums transition-colors hover:bg-[var(--tv-hover)] ${
+              pane.view.lockRatio ? 'text-[var(--tv-gold)]' : 'text-[var(--tv-muted)]'
+            }`}
+            title="Edit manual price-to-bar ratio & Y-scale"
+          >
+            {pane.view.lockRatio && formattedRatio ? formattedRatio : 'Ratio'}
+          </button>
 
           <button
             type="button"
@@ -1550,7 +1639,11 @@ export default function ChartInstance({
               updatePaneView(pane.id, { lockRatio: false, lockedPricePerBar: null });
               resetYAxisAutoScale(chartRef.current);
             }}
-            className="h-6 rounded-lg px-2 text-[11px] font-medium text-[var(--tv-muted)] transition-colors hover:bg-[var(--tv-hover)] hover:text-[var(--tv-text)]"
+            className={`h-6 rounded-lg px-1.5 text-[10.5px] font-medium transition-colors sm:px-2 sm:text-[11px] ${
+              !pane.view.lockRatio
+                ? 'bg-[var(--tv-hover)] text-[var(--tv-text)]'
+                : 'text-[var(--tv-muted)] hover:bg-[var(--tv-hover)] hover:text-[var(--tv-text)]'
+            }`}
             title="Auto-fit Y-axis"
           >
             Auto
@@ -1620,6 +1713,56 @@ export default function ChartInstance({
           </button>
         </div>
       </div>
+
+      {/* Manual Y-scale / Price-to-Bar Ratio Popover (placed outside overflow-x-auto) */}
+      {ratioPopoverOpen && (
+        <div className="tv-glass absolute bottom-11 right-2.5 z-40 flex flex-col gap-2 rounded-2xl p-2.5 shadow-xl">
+          <div className="flex items-center justify-between gap-2 text-[10.5px] font-semibold text-[var(--tv-muted)]">
+            <span>Skala Harga Manual</span>
+            <button
+              type="button"
+              onClick={() => setRatioPopoverOpen(false)}
+              className="rounded px-1 text-[var(--tv-muted)] hover:text-[var(--tv-text)]"
+            >
+              ✕
+            </button>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => handleStepVerticalZoom(1.2)}
+              className="h-7 flex-1 rounded-lg border border-[var(--tv-border-strong)] bg-[var(--tv-bg)] px-2 font-mono text-[10.5px] font-semibold text-[var(--tv-text)] hover:bg-[var(--tv-hover)]"
+              title="Perluas rentang harga (perkecil candle)"
+            >
+              Y−
+            </button>
+            <button
+              type="button"
+              onClick={() => handleStepVerticalZoom(0.82)}
+              className="h-7 flex-1 rounded-lg border border-[var(--tv-border-strong)] bg-[var(--tv-bg)] px-2 font-mono text-[10.5px] font-semibold text-[var(--tv-text)] hover:bg-[var(--tv-hover)]"
+              title="Sempitkan rentang harga (perbesar candle)"
+            >
+              Y+
+            </button>
+          </div>
+          <form onSubmit={handleApplyCustomRatio} className="flex items-center gap-1.5">
+            <input
+              type="number"
+              step="any"
+              value={ratioInput}
+              onChange={(e) => setRatioInput(e.target.value)}
+              className="h-7 w-24 rounded-lg border border-[var(--tv-border-strong)] bg-[var(--tv-bg)] px-2 font-mono text-[11px] text-[var(--tv-text)] tabular-nums"
+              placeholder="Ratio"
+            />
+            <button
+              type="submit"
+              className="h-7 rounded-lg bg-[var(--tv-cta)] px-2.5 text-[11px] font-semibold text-[var(--tv-cta-fg)] hover:bg-[var(--tv-cta-hover)]"
+            >
+              Set
+            </button>
+          </form>
+        </div>
+      )}
 
       {/* Right-click / Style Context Menu */}
       {contextMenu && (

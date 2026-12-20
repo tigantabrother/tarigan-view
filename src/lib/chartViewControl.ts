@@ -47,6 +47,7 @@ function getCandleYAxis(chart: Chart): { internal: ChartInternal; yAxis: YAxisIn
 function applyRange(internal: ChartInternal, yAxis: YAxisInternal, from: number, to: number): void {
   const range = to - from;
   if (!Number.isFinite(from) || !Number.isFinite(to) || range <= 0) return;
+  yAxis.setAutoCalcTickFlag(false);
   const realFrom = yAxis.convertToRealValue(from);
   const realTo = yAxis.convertToRealValue(to);
   yAxis.setRange({

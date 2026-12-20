@@ -134,10 +134,10 @@ export function TopToolbar() {
   };
 
   return (
-    <header className="relative z-30 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-[var(--tv-border)] bg-[var(--tv-surface)] px-3 text-[var(--tv-text)] select-none md:px-4">
+    <header className="relative z-30 flex h-13 shrink-0 items-center justify-between gap-1.5 border-b border-[var(--tv-border)] bg-[var(--tv-surface)] px-2 text-[var(--tv-text)] select-none md:h-14 md:gap-3 md:px-4">
       {/* Left Cluster: Brand + Symbol Search + Segmented Timeframe + Indicators */}
-      <div className="flex min-w-0 items-center gap-2.5">
-        <div className="flex shrink-0 items-center pr-1">
+      <div className="flex min-w-0 flex-1 items-center gap-1.5 md:flex-none md:gap-2.5">
+        <div className="flex shrink-0 items-center pr-0.5 md:pr-1">
           <TariganViewWordmark />
         </div>
 
@@ -145,7 +145,7 @@ export function TopToolbar() {
         <button
           type="button"
           onClick={() => setSearchOpen(true)}
-          className="flex h-9 min-w-0 items-center gap-2 rounded-xl border border-[var(--tv-border)] bg-[var(--tv-bg)] px-3 text-[13px] font-semibold transition-colors hover:border-[var(--tv-border-strong)] hover:bg-[var(--tv-surface-elevated)]"
+          className="flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-xl border border-[var(--tv-border)] bg-[var(--tv-bg)] px-2 text-[12px] font-semibold transition-colors hover:border-[var(--tv-border-strong)] hover:bg-[var(--tv-surface-elevated)] md:h-9 md:flex-none md:gap-2 md:px-3 md:text-[13px]"
           title="Search symbol (Ctrl+K)"
         >
           <Search className="h-3.5 w-3.5 shrink-0 text-[var(--tv-muted)]" />
@@ -185,7 +185,7 @@ export function TopToolbar() {
           aria-label="Select timeframe"
           value={activePane.timeframe}
           onChange={(e) => setPaneTimeframe(activePane.id, e.target.value as Timeframe)}
-          className="h-9 rounded-xl border border-[var(--tv-border)] bg-[var(--tv-bg)] px-2.5 text-[12px] font-semibold text-[var(--tv-text)] tabular-nums md:hidden"
+          className="h-8 shrink-0 rounded-xl border border-[var(--tv-border)] bg-[var(--tv-bg)] px-1.5 text-[11.5px] font-semibold text-[var(--tv-text)] tabular-nums md:hidden"
         >
           {ALL_TIMEFRAMES.map((tf) => (
             <option key={tf} value={tf}>
@@ -198,12 +198,12 @@ export function TopToolbar() {
         <button
           type="button"
           onClick={() => setIndicatorModalOpen(true)}
-          className="flex h-9 shrink-0 items-center gap-2 rounded-xl border border-[var(--tv-border)] bg-[var(--tv-bg)] px-3 text-[12px] font-semibold text-[var(--tv-text)] transition-colors hover:border-[var(--tv-border-strong)] hover:bg-[var(--tv-surface-elevated)]"
+          className="flex h-8 shrink-0 items-center gap-1 rounded-xl border border-[var(--tv-border)] bg-[var(--tv-bg)] px-2 text-[11.5px] font-semibold text-[var(--tv-text)] transition-colors hover:border-[var(--tv-border-strong)] hover:bg-[var(--tv-surface-elevated)] md:h-9 md:gap-2 md:px-3 md:text-[12px]"
           title="Manage indicators"
         >
           <SlidersHorizontal className="h-3.5 w-3.5 text-[var(--tv-accent)]" />
           <span className="hidden lg:inline">Indicators</span>
-          <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-md bg-[var(--tv-accent)]/15 px-1 font-mono text-[10px] font-semibold text-[var(--tv-accent)] tabular-nums">
+          <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-md bg-[var(--tv-accent)]/15 px-1 font-mono text-[9.5px] font-semibold text-[var(--tv-accent)] tabular-nums md:h-5 md:min-w-5 md:text-[10px]">
             {activeIndicatorCount}
           </span>
         </button>
@@ -315,11 +315,11 @@ export function TopToolbar() {
           <button
             type="button"
             onClick={() => setBackupMenuOpen((v) => !v)}
-            className="flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--tv-border)] bg-[var(--tv-bg)] text-[var(--tv-muted)] transition-colors hover:border-[var(--tv-border-strong)] hover:bg-[var(--tv-surface-elevated)] hover:text-[var(--tv-text)]"
+            className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--tv-border)] bg-[var(--tv-bg)] text-[var(--tv-muted)] transition-colors hover:border-[var(--tv-border-strong)] hover:bg-[var(--tv-surface-elevated)] hover:text-[var(--tv-text)] md:h-9 md:w-9"
             title="Backup drawings (Export/Import JSON)"
             aria-label="Backup drawings"
           >
-            <Download className="h-4 w-4" />
+            <Download className="h-3.5 w-3.5 md:h-4 md:w-4" />
           </button>
 
           {backupMenuOpen && (
@@ -366,11 +366,11 @@ export function TopToolbar() {
         <button
           type="button"
           onClick={toggleTheme}
-          className="flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--tv-border)] bg-[var(--tv-bg)] text-[var(--tv-muted)] transition-colors hover:border-[var(--tv-border-strong)] hover:bg-[var(--tv-surface-elevated)] hover:text-[var(--tv-text)]"
+          className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--tv-border)] bg-[var(--tv-bg)] text-[var(--tv-muted)] transition-colors hover:border-[var(--tv-border-strong)] hover:bg-[var(--tv-surface-elevated)] hover:text-[var(--tv-text)] md:h-9 md:w-9"
           title={theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
           aria-label="Toggle theme"
         >
-          {theme === 'light' ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
+          {theme === 'light' ? <Moon className="h-3.5 w-3.5 md:h-4 md:w-4" /> : <Sun className="h-3.5 w-3.5 md:h-4 md:w-4" />}
         </button>
 
         {/* Right Panel Toggle */}

@@ -116,12 +116,15 @@ export function createAutoFibTemplate(): IndicatorTemplate<Record<string, never>
 
       const assetType = getAssetTypeFromExtend(indicator.extendData);
       const isDark = isDarkFromExtend(indicator.extendData);
+      const isNarrow = bounding.width < 460;
       const anchorIdx = Math.min(fib.highIndex, fib.lowIndex);
       const startX = Math.max(0, Math.min(bounding.width - 60, xAxis.convertToPixel(anchorIdx)));
       const endX = bounding.width;
 
       ctx.save();
-      ctx.font = '11px "JetBrains Mono", ui-monospace, monospace';
+      ctx.font = isNarrow
+        ? '9.5px "JetBrains Mono", ui-monospace, monospace'
+        : '11px "JetBrains Mono", ui-monospace, monospace';
       ctx.textBaseline = 'middle';
 
       // Subtle diagonal anchor line connecting swing high and swing low
@@ -162,14 +165,16 @@ export function createAutoFibTemplate(): IndicatorTemplate<Record<string, never>
         ctx.stroke();
 
         ctx.globalAlpha = 1;
-        const labelText = `${level.label} (${formatPrice(level.price, assetType)})`;
+        const labelText = isNarrow
+          ? `${level.label} ${formatPrice(level.price, assetType)}`
+          : `${level.label} (${formatPrice(level.price, assetType)})`;
         const metrics = ctx.measureText(labelText);
-        const pillW = metrics.width + 10;
-        const pillH = 16;
-        const pillX = endX - pillW - 6;
+        const pillW = metrics.width + (isNarrow ? 8 : 10);
+        const pillH = isNarrow ? 13 : 16;
+        const pillX = endX - pillW - (isNarrow ? 4 : 6);
         const pillY = y - pillH / 2;
 
-        ctx.fillStyle = isDark ? 'rgba(24, 40, 32, 0.92)' : 'rgba(252, 249, 242, 0.94)';
+        ctx.fillStyle = isDark ? 'rgba(24, 40, 32, 0.88)' : 'rgba(252, 249, 242, 0.92)';
         ctx.fillRect(pillX, pillY, pillW, pillH);
         ctx.strokeStyle = level.color;
         ctx.setLineDash([]);
@@ -178,7 +183,7 @@ export function createAutoFibTemplate(): IndicatorTemplate<Record<string, never>
 
         ctx.fillStyle = level.color;
         ctx.textAlign = 'left';
-        ctx.fillText(labelText, pillX + 5, y + 0.5);
+        ctx.fillText(labelText, pillX + (isNarrow ? 4 : 5), y + 0.5);
         ctx.setLineDash([5, 4]);
       }
 
@@ -225,11 +230,14 @@ export function createHighLowMarkerTemplate(): IndicatorTemplate<Record<string, 
 
       const assetType = getAssetTypeFromExtend(indicator.extendData);
       const isDark = isDarkFromExtend(indicator.extendData);
+      const isNarrow = bounding.width < 460;
       const fg = isDark ? '#F6F0E3' : '#102E24';
-      const bg = isDark ? 'rgba(24, 40, 32, 0.92)' : 'rgba(252, 249, 242, 0.94)';
+      const bg = isDark ? 'rgba(24, 40, 32, 0.9)' : 'rgba(252, 249, 242, 0.94)';
 
       ctx.save();
-      ctx.font = '600 11px "Plus Jakarta Sans", sans-serif';
+      ctx.font = isNarrow
+        ? '600 9.5px "Plus Jakarta Sans", sans-serif'
+        : '600 11px "Plus Jakarta Sans", sans-serif';
       ctx.textBaseline = 'middle';
 
       const drawMarker = (idx: number, price: number, text: string, isHigh: boolean) => {
@@ -237,30 +245,32 @@ export function createHighLowMarkerTemplate(): IndicatorTemplate<Record<string, 
         const y = yAxis.convertToPixel(price);
         if (x < -10 || x > bounding.width + 10) return;
 
-        const offset = isHigh ? -16 : 16;
+        const label = isNarrow ? text.replace('High ', 'H ').replace('Low ', 'L ') : text;
+        const offset = isHigh ? -14 : 14;
         const labelY = Math.max(12, Math.min(bounding.height - 12, y + offset));
-        const textW = ctx.measureText(text).width + 10;
+        const pillH = isNarrow ? 14 : 17;
+        const textW = ctx.measureText(label).width + (isNarrow ? 8 : 10);
         const rectX = Math.max(4, Math.min(bounding.width - textW - 4, x - textW / 2));
-        const rectY = labelY - 8.5;
+        const rectY = labelY - pillH / 2;
 
         // Tick connector
         ctx.strokeStyle = isHigh ? '#22B07D' : '#E55353';
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.moveTo(x, y);
-        ctx.lineTo(x, isHigh ? rectY + 17 : rectY);
+        ctx.lineTo(x, isHigh ? rectY + pillH : rectY);
         ctx.stroke();
 
         // Badge pill
         ctx.fillStyle = bg;
-        ctx.fillRect(rectX, rectY, textW, 17);
+        ctx.fillRect(rectX, rectY, textW, pillH);
         ctx.strokeStyle = isHigh ? 'rgba(34, 176, 125, 0.65)' : 'rgba(229, 83, 83, 0.65)';
         ctx.lineWidth = 1;
-        ctx.strokeRect(rectX, rectY, textW, 17);
+        ctx.strokeRect(rectX, rectY, textW, pillH);
 
         ctx.fillStyle = fg;
         ctx.textAlign = 'center';
-        ctx.fillText(text, rectX + textW / 2, labelY + 0.5);
+        ctx.fillText(label, rectX + textW / 2, labelY + 0.5);
       };
 
       drawMarker(highIdx, high, `High ${formatPrice(high, assetType)}`, true);
