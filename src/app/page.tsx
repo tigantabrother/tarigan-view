@@ -10,6 +10,7 @@ import { TariganBuddyPanel } from '@/components/layout/TariganBuddyPanel';
 import { MobileBottomNav } from '@/components/layout/MobileBottomNav';
 import { SymbolSearchModal } from '@/components/layout/SymbolSearchModal';
 import { PriceAlertToast } from '@/components/alerts/PriceAlertToast';
+import { CloudAutoSync } from '@/components/sync/CloudAutoSync';
 import { ChartGrid } from '@/components/chart/ChartGrid';
 import { IndicatorSettings } from '@/components/chart/IndicatorSettings';
 import { useTerminalStore } from '@/store/useTerminalStore';
@@ -221,6 +222,7 @@ export default function HomePage() {
       <SymbolSearchModal />
       <IndicatorSettings />
       <PriceAlertToast />
+      <CloudAutoSync />
     </div>
   );
 }
