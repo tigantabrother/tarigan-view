@@ -331,7 +331,9 @@ export function TariganBuddyPanel({
                   ? 'Checking CLI...'
                   : cliStatus.authenticated
                     ? 'CLI ready'
-                    : 'Login required'}
+                    : cliStatus.available
+                      ? 'Login required'
+                      : 'Local PC only'}
               </span>
             </div>
           </div>
@@ -377,8 +379,21 @@ export function TariganBuddyPanel({
 
       {/* Scrollable Body */}
       <div className="flex-1 space-y-3.5 overflow-y-auto p-3.5">
-        {/* Login Notice Card */}
-        {cliStatus.checked && !cliStatus.authenticated && (
+        {/* CLI Status Notice Card */}
+        {cliStatus.checked && !cliStatus.available && (
+          <div className="rounded-xl border border-[var(--tv-border-strong)] bg-[var(--tv-bg)]/70 p-3.5 text-[12px]">
+            <div className="mb-1 flex items-center gap-1.5 font-semibold text-[var(--tv-gold)]">
+              <Terminal className="h-3.5 w-3.5" />
+              Mode Cloud (Readout Live)
+            </div>
+            <p className="text-[11px] leading-relaxed text-[var(--tv-muted)]">
+              {cliStatus.message ||
+                'Antigravity CLI hanya berjalan di PC lokal. Buka lewat desktop atau Wi-Fi LAN untuk chat Buddy — riwayat chat & indikator tetap tersinkron.'}
+            </p>
+          </div>
+        )}
+
+        {cliStatus.checked && cliStatus.available && !cliStatus.authenticated && (
           <div className="rounded-xl border border-[var(--tv-gold)]/35 bg-[var(--tv-gold)]/10 p-3.5 text-[12px]">
             <div className="mb-1 flex items-center gap-1.5 font-semibold text-[var(--tv-gold)]">
               <Terminal className="h-3.5 w-3.5" />

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import type { TickIndicatorSnapshot } from '@/types/market';
 
@@ -18,6 +19,12 @@ function resolveAgyBinary(): string {
   if (localAppData) {
     const candidate = path.join(localAppData, 'agy', 'bin', 'agy.exe');
     if (fs.existsSync(candidate)) return candidate;
+  }
+
+  const home = os.homedir();
+  if (home) {
+    const winCandidate = path.join(home, 'AppData', 'Local', 'agy', 'bin', 'agy.exe');
+    if (fs.existsSync(winCandidate)) return winCandidate;
   }
 
   return 'agy';
@@ -210,6 +217,20 @@ function buildStrictPrompt(
 }
 
 export async function POST(request: NextRequest) {
+  if (process.env.VERCEL === '1') {
+    return NextResponse.json(
+      {
+        ok: false,
+        cloudOnly: true,
+        model: BUDDY_MODEL,
+        effort: BUDDY_EFFORT,
+        error:
+          'Tarigan Buddy (Antigravity CLI) hanya berjalan di PC lokal. Buka lewat desktop atau Wi-Fi LAN untuk chat Buddy — histori chat & indikator live tetap tersinkron di sini.',
+      },
+      { status: 200 },
+    );
+  }
+
   let body: BuddyRequestBody;
   try {
     body = (await request.json()) as BuddyRequestBody;
