@@ -34,6 +34,7 @@ import { formatDisplayName, normalizeSymbol } from '@/lib/format';
 export const DEFAULT_VIEW: ChartViewConfig = {
   yAxisType: 'normal',
   yAxisReverse: false,
+  autoScale: true,
   lockRatio: false,
   lockedPricePerBar: null,
 };
@@ -276,7 +277,7 @@ export const useTerminalStore = create<TerminalState>()(
                 ...pane,
                 symbol,
                 assetType,
-                view: { ...pane.view, lockRatio: false, lockedPricePerBar: null },
+                view: { ...pane.view, autoScale: true, lockRatio: false, lockedPricePerBar: null },
               };
             }
             return pane;

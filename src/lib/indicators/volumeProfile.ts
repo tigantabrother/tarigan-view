@@ -171,6 +171,11 @@ function isDarkMode(extendData: unknown): boolean {
   return true;
 }
 
+const vpDrawCache = new WeakMap<
+  object,
+  { key: string; result: VolumeProfileResult | null }
+>();
+
 export function createVolumeProfileTemplate(): IndicatorTemplate<Record<string, never>> {
   return {
     name: 'VOL_PROFILE',
@@ -184,13 +189,22 @@ export function createVolumeProfileTemplate(): IndicatorTemplate<Record<string, 
       if (kLineDataList.length === 0) return true;
       const rows = Number(indicator.calcParams[0] ?? 24);
       const vaPct = Number(indicator.calcParams[1] ?? 70);
-      const profile = computeVolumeProfile(
-        kLineDataList,
-        visibleRange.from,
-        visibleRange.to - 1,
-        rows,
-        vaPct,
-      );
+      const last = kLineDataList[kLineDataList.length - 1];
+      const cacheKey = `${kLineDataList.length}:${last?.timestamp ?? 0}:${last?.close ?? 0}:${last?.volume ?? 0}:${visibleRange.from}:${visibleRange.to}:${rows}:${vaPct}`;
+      const cached = vpDrawCache.get(indicator);
+      let profile: VolumeProfileResult | null;
+      if (cached && cached.key === cacheKey) {
+        profile = cached.result;
+      } else {
+        profile = computeVolumeProfile(
+          kLineDataList,
+          visibleRange.from,
+          visibleRange.to - 1,
+          rows,
+          vaPct,
+        );
+        vpDrawCache.set(indicator, { key: cacheKey, result: profile });
+      }
       if (!profile) return true;
 
       const assetType = getAssetType(indicator.extendData);

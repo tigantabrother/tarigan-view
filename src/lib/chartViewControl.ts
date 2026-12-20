@@ -15,10 +15,12 @@ interface YAxisInternal {
   setAutoCalcTickFlag: (flag: boolean) => void;
   getAutoCalcTickFlag: () => boolean;
   convertToRealValue: (value: number) => number;
+  buildTicks?: (force?: boolean) => boolean;
 }
 
 interface DrawPaneInternal {
   getAxisComponent: () => YAxisInternal;
+  update?: (level: number) => void;
 }
 
 interface ChartInternal extends Chart {
@@ -34,14 +36,42 @@ interface ChartInternal extends Chart {
 
 const CANDLE_PANE_ID = 'candle_pane';
 
-function getCandleYAxis(chart: Chart): { internal: ChartInternal; yAxis: YAxisInternal; paneHeight: number } | null {
+function getCandleYAxis(chart: Chart): {
+  internal: ChartInternal;
+  pane: DrawPaneInternal;
+  yAxis: YAxisInternal;
+  paneHeight: number;
+} | null {
   const internal = chart as ChartInternal;
   const pane = internal.getDrawPaneById?.(CANDLE_PANE_ID);
   const yAxis = pane?.getAxisComponent();
   const size = chart.getSize(CANDLE_PANE_ID);
   const paneHeight = size?.height ?? 0;
-  if (!yAxis || paneHeight <= 0) return null;
-  return { internal, yAxis, paneHeight };
+  if (!pane || !yAxis || paneHeight <= 0) return null;
+  return { internal, pane, yAxis, paneHeight };
+}
+
+function applyRangeFast(
+  pane: DrawPaneInternal,
+  yAxis: YAxisInternal,
+  from: number,
+  to: number,
+): void {
+  const range = to - from;
+  if (!Number.isFinite(from) || !Number.isFinite(to) || range <= 0) return;
+  yAxis.setAutoCalcTickFlag(false);
+  const realFrom = yAxis.convertToRealValue(from);
+  const realTo = yAxis.convertToRealValue(to);
+  yAxis.setRange({
+    from,
+    to,
+    range,
+    realFrom,
+    realTo,
+    realRange: realTo - realFrom,
+  });
+  yAxis.buildTicks?.(false);
+  pane.update?.(4 /* UpdateLevel.All */);
 }
 
 function applyRange(internal: ChartInternal, yAxis: YAxisInternal, from: number, to: number): void {
@@ -59,6 +89,33 @@ function applyRange(internal: ChartInternal, yAxis: YAxisInternal, from: number,
     realRange: realTo - realFrom,
   });
   internal.adjustPaneViewport?.(false, true, true, true, false);
+}
+
+/**
+ * Finalizes Y-axis layout width after a fast drag ends.
+ */
+export function finalizeYAxisLayout(chart: Chart): void {
+  const ctx = getCandleYAxis(chart);
+  if (!ctx) return;
+  ctx.internal.adjustPaneViewport?.(false, true, true, false, false);
+}
+
+/**
+ * Fast single-pane vertical zoom for smooth 60fps Y-axis dragging.
+ */
+export function zoomVerticalYAxisFast(chart: Chart, scaleFactor: number): number | null {
+  const ctx = getCandleYAxis(chart);
+  if (!ctx || !Number.isFinite(scaleFactor) || scaleFactor <= 0) return null;
+
+  const currentRange = ctx.yAxis.getRange();
+  if (!Number.isFinite(currentRange.range) || currentRange.range <= 0) return null;
+
+  const mid = (currentRange.from + currentRange.to) / 2;
+  const newRange = currentRange.range * scaleFactor;
+  if (!Number.isFinite(newRange) || newRange <= 0) return null;
+
+  applyRangeFast(ctx.pane, ctx.yAxis, mid - newRange / 2, mid + newRange / 2);
+  return capturePriceToBarRatio(chart);
 }
 
 /**

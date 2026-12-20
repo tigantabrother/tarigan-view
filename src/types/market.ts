@@ -71,6 +71,7 @@ export interface ChartPaneIndicators {
 export interface ChartViewConfig {
   yAxisType: YAxisScaleType;
   yAxisReverse: boolean;
+  autoScale?: boolean;
   lockRatio: boolean;
   lockedPricePerBar: number | null;
 }

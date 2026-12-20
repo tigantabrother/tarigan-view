@@ -51,10 +51,12 @@ import { registerCustomChartsAssets } from '@/lib/indicators';
 import {
   applyLockedPriceToBarRatio,
   capturePriceToBarRatio,
+  finalizeYAxisLayout,
   resetFullChartView,
   resetYAxisAutoScale,
   zoomHorizontal,
   zoomVerticalYAxis,
+  zoomVerticalYAxisFast,
 } from '@/lib/chartViewControl';
 import { extractTickSnapshot } from '@/lib/buddy/extractTickSnapshot';
 import { publishActiveTickSnapshot } from '@/lib/buddy/tickBridge';
@@ -378,7 +380,8 @@ export default function ChartInstance({
   const [ratioPopoverOpen, setRatioPopoverOpen] = useState(false);
   const [ratioInput, setRatioInput] = useState('');
   const [isCompactWidth, setIsCompactWidth] = useState(false);
-  const yAxisDragRef = useRef<{ active: boolean; lastY: number } | null>(null);
+  const yAxisDragRef = useRef<{ active: boolean; lastY: number; pendingFactor: number; rafId: number | null } | null>(null);
+  const badgeRafRef = useRef<number | null>(null);
   const isCompactRef = useRef(false);
   const [contextMenu, setContextMenu] = useState<{
     overlayId: string;
@@ -462,7 +465,7 @@ export default function ChartInstance({
         savedDrawings: loadDrawings(curPane.symbol),
       });
       publishActiveTickSnapshot(curPane.id, snapshot);
-    }, 60);
+    }, 220);
   }, []);
 
   const updateCountdownBadgePosition = useCallback(() => {
@@ -624,7 +627,12 @@ export default function ChartInstance({
       if (instance && v.lockRatio && v.lockedPricePerBar && v.lockedPricePerBar > 0) {
         applyLockedPriceToBarRatio(instance, v.lockedPricePerBar);
       }
-      updateCountdownBadgePosition();
+      if (badgeRafRef.current === null) {
+        badgeRafRef.current = requestAnimationFrame(() => {
+          badgeRafRef.current = null;
+          updateCountdownBadgePosition();
+        });
+      }
       schedulePublishTickSnapshot();
     };
 
@@ -717,20 +725,24 @@ export default function ChartInstance({
       e.preventDefault();
       e.stopPropagation();
       const factor = e.deltaY > 0 ? 1.12 : 0.89;
-      const nextRatio = zoomVerticalYAxis(chart, factor);
+      const nextRatio = zoomVerticalYAxisFast(chart, factor);
       if (nextRatio !== null && nextRatio > 0) {
-        updatePaneView(pane.id, { lockRatio: true, lockedPricePerBar: nextRatio });
+        const lockOn = viewRef.current.lockRatio;
+        updatePaneView(pane.id, {
+          autoScale: false,
+          ...(lockOn ? { lockedPricePerBar: nextRatio } : {}),
+        });
       }
     };
     el.addEventListener('wheel', onWheel, { passive: false, capture: true });
     return () => el.removeEventListener('wheel', onWheel, { capture: true });
   }, [chartReady, pane.id, updatePaneView]);
 
-  // Apply theme & Y-axis view config changes smoothly
+  // Apply theme & Y-axis scale-type changes ONLY (never rebuild styles on ratio/auto drags)
   useEffect(() => {
     const chart = chartRef.current;
     if (!chartReady || !chart) return;
-    chart.setStyles(buildChartStyles(theme, pane.view, isCompactWidth));
+    chart.setStyles(buildChartStyles(theme, viewRef.current, isCompactWidth));
     try {
       chart.overrideIndicator(
         { name: 'AUTO_FIB', extendData: { assetType: pane.assetType, theme } },
@@ -747,10 +759,11 @@ export default function ChartInstance({
     } catch {
       // Indicator might not be mounted yet
     }
-    if (pane.view.lockRatio && pane.view.lockedPricePerBar && pane.view.lockedPricePerBar > 0) {
-      applyLockedPriceToBarRatio(chart, pane.view.lockedPricePerBar);
+    const v = viewRef.current;
+    if (v.lockRatio && v.lockedPricePerBar && v.lockedPricePerBar > 0) {
+      applyLockedPriceToBarRatio(chart, v.lockedPricePerBar);
     }
-  }, [chartReady, theme, pane.assetType, pane.view, isCompactWidth]);
+  }, [chartReady, theme, pane.assetType, pane.view.yAxisType, pane.view.yAxisReverse, isCompactWidth]);
 
   // Sync indicators to chart instance
   useEffect(() => {
@@ -1227,11 +1240,12 @@ export default function ChartInstance({
     const chart = chartRef.current;
     if (!chart) return;
     if (pane.view.lockRatio) {
-      updatePaneView(pane.id, { lockRatio: false, lockedPricePerBar: null });
+      // Unlock geometric ratio, stay in Manual mode (do NOT snap back to Auto)
+      updatePaneView(pane.id, { lockRatio: false, lockedPricePerBar: null, autoScale: false });
     } else {
       const ratio = capturePriceToBarRatio(chart);
       if (ratio !== null && ratio > 0) {
-        updatePaneView(pane.id, { lockRatio: true, lockedPricePerBar: ratio });
+        updatePaneView(pane.id, { lockRatio: true, lockedPricePerBar: ratio, autoScale: false });
       }
     }
   };
@@ -1241,7 +1255,7 @@ export default function ChartInstance({
     const chart = chartRef.current;
     const val = Number(ratioInput);
     if (!chart || !Number.isFinite(val) || val <= 0) return;
-    updatePaneView(pane.id, { lockRatio: true, lockedPricePerBar: val });
+    updatePaneView(pane.id, { lockRatio: true, lockedPricePerBar: val, autoScale: false });
     applyLockedPriceToBarRatio(chart, val);
     setRatioPopoverOpen(false);
   };
@@ -1290,7 +1304,7 @@ export default function ChartInstance({
     e.preventDefault();
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
-    yAxisDragRef.current = { active: true, lastY: e.clientY };
+    yAxisDragRef.current = { active: true, lastY: e.clientY, pendingFactor: 1, rafId: null };
   };
 
   const handleYAxisPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -1300,37 +1314,62 @@ export default function ChartInstance({
     e.preventDefault();
     const dy = e.clientY - drag.lastY;
     drag.lastY = e.clientY;
-    if (Math.abs(dy) < 0.5) return;
-    // Dragging down expands price range (compresses candles), dragging up tightens range
-    const factor = Math.exp(dy * 0.012);
-    const nextRatio = zoomVerticalYAxis(chart, factor);
-    if (nextRatio !== null && nextRatio > 0) {
-      viewRef.current = {
-        ...viewRef.current,
-        lockRatio: true,
-        lockedPricePerBar: nextRatio,
-      };
+    if (Math.abs(dy) < 0.25) return;
+    // Coalesce pointer moves into a single rAF frame for silky 60fps dragging
+    drag.pendingFactor *= Math.exp(dy * 0.0085);
+    if (drag.rafId === null) {
+      drag.rafId = requestAnimationFrame(() => {
+        const curDrag = yAxisDragRef.current;
+        const curChart = chartRef.current;
+        if (!curDrag || !curChart) return;
+        const factor = curDrag.pendingFactor;
+        curDrag.pendingFactor = 1;
+        curDrag.rafId = null;
+        const nextRatio = zoomVerticalYAxisFast(curChart, factor);
+        if (nextRatio !== null && nextRatio > 0) {
+          viewRef.current = {
+            ...viewRef.current,
+            autoScale: false,
+            ...(viewRef.current.lockRatio ? { lockedPricePerBar: nextRatio } : {}),
+          };
+        }
+        updateCountdownBadgePosition();
+      });
     }
-    updateCountdownBadgePosition();
   };
 
   const handleYAxisPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!yAxisDragRef.current?.active) return;
+    const drag = yAxisDragRef.current;
+    if (!drag?.active) return;
+    if (drag.rafId !== null) {
+      cancelAnimationFrame(drag.rafId);
+    }
+    const chart = chartRef.current;
+    if (chart && Math.abs(drag.pendingFactor - 1) > 0.001) {
+      const nextRatio = zoomVerticalYAxisFast(chart, drag.pendingFactor);
+      if (nextRatio !== null && nextRatio > 0 && viewRef.current.lockRatio) {
+        viewRef.current = { ...viewRef.current, lockedPricePerBar: nextRatio };
+      }
+    }
     yAxisDragRef.current = null;
     try {
       e.currentTarget.releasePointerCapture(e.pointerId);
     } catch {
       // Ignore release errors
     }
-    const ratio = viewRef.current.lockedPricePerBar;
-    if (ratio !== null && ratio > 0) {
-      updatePaneView(pane.id, { lockRatio: true, lockedPricePerBar: ratio });
+    if (chart) {
+      finalizeYAxisLayout(chart);
     }
+    updateCountdownBadgePosition();
+    updatePaneView(pane.id, {
+      autoScale: false,
+      ...(viewRef.current.lockRatio ? { lockedPricePerBar: viewRef.current.lockedPricePerBar } : {}),
+    });
   };
 
   const handleYAxisDoubleClick = () => {
     if (!chartRef.current) return;
-    updatePaneView(pane.id, { lockRatio: false, lockedPricePerBar: null });
+    updatePaneView(pane.id, { autoScale: true, lockRatio: false, lockedPricePerBar: null });
     resetYAxisAutoScale(chartRef.current);
   };
 
@@ -1338,11 +1377,18 @@ export default function ChartInstance({
     if (!chartRef.current) return;
     const nextRatio = zoomVerticalYAxis(chartRef.current, scaleFactor);
     if (nextRatio !== null && nextRatio > 0) {
-      updatePaneView(pane.id, { lockRatio: true, lockedPricePerBar: nextRatio });
+      const lockOn = pane.view.lockRatio;
+      updatePaneView(pane.id, {
+        autoScale: false,
+        ...(lockOn ? { lockedPricePerBar: nextRatio } : {}),
+      });
       setRatioInput(nextRatio >= 1 ? nextRatio.toFixed(2) : nextRatio.toPrecision(4));
       updateCountdownBadgePosition();
     }
   };
+
+  const isAutoScale = (pane.view.autoScale ?? true) && !pane.view.lockRatio;
+  const isManualScale = !isAutoScale && !pane.view.lockRatio;
 
   return (
     <div
@@ -1625,22 +1671,30 @@ export default function ChartInstance({
               setRatioPopoverOpen((v) => !v);
             }}
             className={`h-6 rounded-lg px-1.5 font-mono text-[10px] tabular-nums transition-colors hover:bg-[var(--tv-hover)] ${
-              pane.view.lockRatio ? 'text-[var(--tv-gold)]' : 'text-[var(--tv-muted)]'
+              pane.view.lockRatio
+                ? 'text-[var(--tv-gold)]'
+                : isManualScale
+                  ? 'bg-[var(--tv-accent)]/18 font-sans font-semibold text-[var(--tv-accent)]'
+                  : 'text-[var(--tv-muted)]'
             }`}
             title="Edit manual price-to-bar ratio & Y-scale"
           >
-            {pane.view.lockRatio && formattedRatio ? formattedRatio : 'Ratio'}
+            {pane.view.lockRatio && formattedRatio
+              ? formattedRatio
+              : isManualScale
+                ? 'Manual'
+                : 'Ratio'}
           </button>
 
           <button
             type="button"
             onClick={() => {
               if (!chartRef.current) return;
-              updatePaneView(pane.id, { lockRatio: false, lockedPricePerBar: null });
+              updatePaneView(pane.id, { autoScale: true, lockRatio: false, lockedPricePerBar: null });
               resetYAxisAutoScale(chartRef.current);
             }}
             className={`h-6 rounded-lg px-1.5 text-[10.5px] font-medium transition-colors sm:px-2 sm:text-[11px] ${
-              !pane.view.lockRatio
+              isAutoScale
                 ? 'bg-[var(--tv-hover)] text-[var(--tv-text)]'
                 : 'text-[var(--tv-muted)] hover:bg-[var(--tv-hover)] hover:text-[var(--tv-text)]'
             }`}
