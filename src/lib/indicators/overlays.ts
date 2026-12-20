@@ -135,35 +135,42 @@ export function createVolumeOverlayTemplate(): IndicatorTemplate<Record<string, 
     figures: [],
     calc: (dataList) => dataList.map(() => ({})),
     draw: ({ ctx, kLineDataList, visibleRange, bounding, barSpace, xAxis }) => {
-      if (kLineDataList.length === 0) return true;
-      const from = Math.max(0, visibleRange.from);
-      const to = Math.min(kLineDataList.length - 1, visibleRange.to - 1);
-      if (to < from) return true;
+      try {
+        if (kLineDataList.length === 0) return true;
+        const from = Math.max(0, visibleRange.from);
+        const to = Math.min(kLineDataList.length - 1, visibleRange.to - 1);
+        if (to < from) return true;
 
-      let maxVol = 0;
-      for (let i = from; i <= to; i++) {
-        const v = kLineDataList[i]?.volume ?? 0;
-        if (v > maxVol) maxVol = v;
+        let maxVol = 0;
+        for (let i = from; i <= to; i++) {
+          const v = kLineDataList[i]?.volume ?? 0;
+          if (v > maxVol) maxVol = v;
+        }
+        if (maxVol <= 0) return true;
+
+        const maxBarHeight = bounding.height * 0.16;
+        const barWidth = Math.max(1, barSpace.bar * 0.8);
+
+        ctx.save();
+        try {
+          for (let i = from; i <= to; i++) {
+            const bar = kLineDataList[i];
+            if (!bar) continue;
+            const vol = bar.volume ?? 0;
+            if (vol <= 0) continue;
+            const h = (vol / maxVol) * maxBarHeight;
+            const x = xAxis.convertToPixel(i) - barWidth / 2;
+            const y = bounding.height - h;
+            const isUp = bar.close >= bar.open;
+            ctx.fillStyle = isUp ? 'rgba(34, 176, 125, 0.25)' : 'rgba(229, 83, 83, 0.25)';
+            ctx.fillRect(x, y, barWidth, h);
+          }
+        } finally {
+          ctx.restore();
+        }
+      } catch {
+        // Prevent any indicator draw error from stalling klinecharts rAF loop
       }
-      if (maxVol <= 0) return true;
-
-      const maxBarHeight = bounding.height * 0.16;
-      const barWidth = Math.max(1, barSpace.bar * 0.8);
-
-      ctx.save();
-      for (let i = from; i <= to; i++) {
-        const bar = kLineDataList[i];
-        if (!bar) continue;
-        const vol = bar.volume ?? 0;
-        if (vol <= 0) continue;
-        const h = (vol / maxVol) * maxBarHeight;
-        const x = xAxis.convertToPixel(i) - barWidth / 2;
-        const y = bounding.height - h;
-        const isUp = bar.close >= bar.open;
-        ctx.fillStyle = isUp ? 'rgba(34, 176, 125, 0.25)' : 'rgba(229, 83, 83, 0.25)';
-        ctx.fillRect(x, y, barWidth, h);
-      }
-      ctx.restore();
       return true;
     },
   };

@@ -50,8 +50,12 @@ import { BinanceWsClient } from '@/lib/datafeed/binance';
 import { registerCustomChartsAssets } from '@/lib/indicators';
 import {
   applyLockedPriceToBarRatio,
+  applyLockedPriceToBarRatioFast,
   capturePriceToBarRatio,
   finalizeYAxisLayout,
+  getCandlePaneHeight,
+  isCandleYAxisAuto,
+  panVerticalYAxisFast,
   resetFullChartView,
   resetYAxisAutoScale,
   zoomHorizontal,
@@ -380,8 +384,13 @@ export default function ChartInstance({
   const [ratioPopoverOpen, setRatioPopoverOpen] = useState(false);
   const [ratioInput, setRatioInput] = useState('');
   const [isCompactWidth, setIsCompactWidth] = useState(false);
+  const [candlePaneHeight, setCandlePaneHeight] = useState<number | null>(null);
   const yAxisDragRef = useRef<{ active: boolean; lastY: number; pendingFactor: number; rafId: number | null } | null>(null);
   const badgeRafRef = useRef<number | null>(null);
+  const zoomRafRef = useRef<number | null>(null);
+  const badgeTopRef = useRef<number | null>(null);
+  const lastYAxisTapRef = useRef<{ time: number; y: number } | null>(null);
+  const activeDrawingToolRef = useRef(activeDrawingTool);
   const isCompactRef = useRef(false);
   const [contextMenu, setContextMenu] = useState<{
     overlayId: string;
@@ -435,6 +444,10 @@ export default function ChartInstance({
     pinnedTickRef.current = pinnedTick;
   }, [pinnedTick]);
 
+  useEffect(() => {
+    activeDrawingToolRef.current = activeDrawingTool;
+  }, [activeDrawingTool]);
+
   const schedulePublishTickSnapshot = useCallback(() => {
     if (publishTimerRef.current) clearTimeout(publishTimerRef.current);
     publishTimerRef.current = setTimeout(() => {
@@ -465,14 +478,17 @@ export default function ChartInstance({
         savedDrawings: loadDrawings(curPane.symbol),
       });
       publishActiveTickSnapshot(curPane.id, snapshot);
-    }, 220);
+    }, 400);
   }, []);
 
   const updateCountdownBadgePosition = useCallback(() => {
     const chart = chartRef.current;
     const candle = lastCandleRef.current;
     if (!chart || !candle) {
-      setBadgeTopPx(null);
+      if (badgeTopRef.current !== null) {
+        badgeTopRef.current = null;
+        setBadgeTopPx(null);
+      }
       return;
     }
     try {
@@ -481,12 +497,20 @@ export default function ChartInstance({
         { paneId: CANDLE_PANE_ID },
       ) as { y?: number };
       if (typeof coord?.y === 'number' && Number.isFinite(coord.y) && coord.y > 0 && coord.y < 1400) {
-        setBadgeTopPx(coord.y + 12);
-      } else {
+        const nextTop = Math.round(coord.y + 12);
+        if (nextTop !== badgeTopRef.current) {
+          badgeTopRef.current = nextTop;
+          setBadgeTopPx(nextTop);
+        }
+      } else if (badgeTopRef.current !== null) {
+        badgeTopRef.current = null;
         setBadgeTopPx(null);
       }
     } catch {
-      setBadgeTopPx(null);
+      if (badgeTopRef.current !== null) {
+        badgeTopRef.current = null;
+        setBadgeTopPx(null);
+      }
     }
   }, []);
 
@@ -622,11 +646,29 @@ export default function ChartInstance({
       }
     };
 
-    const handleViewportChange = () => {
+    const handleZoomAction = () => {
       const v = viewRef.current;
       if (instance && v.lockRatio && v.lockedPricePerBar && v.lockedPricePerBar > 0) {
-        applyLockedPriceToBarRatio(instance, v.lockedPricePerBar);
+        if (zoomRafRef.current === null) {
+          zoomRafRef.current = requestAnimationFrame(() => {
+            zoomRafRef.current = null;
+            const curV = viewRef.current;
+            if (instance && curV.lockRatio && curV.lockedPricePerBar && curV.lockedPricePerBar > 0) {
+              applyLockedPriceToBarRatioFast(instance, curV.lockedPricePerBar);
+            }
+          });
+        }
       }
+      if (badgeRafRef.current === null) {
+        badgeRafRef.current = requestAnimationFrame(() => {
+          badgeRafRef.current = null;
+          updateCountdownBadgePosition();
+        });
+      }
+      schedulePublishTickSnapshot();
+    };
+
+    const handleVisibleRangeChange = () => {
       if (badgeRafRef.current === null) {
         badgeRafRef.current = requestAnimationFrame(() => {
           badgeRafRef.current = null;
@@ -673,10 +715,12 @@ export default function ChartInstance({
       chartRef.current = chart;
 
       chart.subscribeAction('onCrosshairChange' as ActionType, handleCrosshairAction);
-      chart.subscribeAction('onScroll' as ActionType, handleViewportChange);
-      chart.subscribeAction('onZoom' as ActionType, handleViewportChange);
-      chart.subscribeAction('onVisibleRangeChange' as ActionType, handleViewportChange);
+      chart.subscribeAction('onZoom' as ActionType, handleZoomAction);
+      chart.subscribeAction('onVisibleRangeChange' as ActionType, handleVisibleRangeChange);
       chart.subscribeAction('onCandleBarClick' as ActionType, handleCandleBarClick);
+
+      const initialCandleH = getCandlePaneHeight(chart);
+      if (initialCandleH > 0) setCandlePaneHeight(initialCandleH);
 
       resizeObserver = new ResizeObserver(() => {
         chart.resize();
@@ -687,9 +731,11 @@ export default function ChartInstance({
           setIsCompactWidth(nextCompact);
           chart.setStyles(buildChartStyles(themeRef.current, viewRef.current, nextCompact));
         }
+        const nextCandleH = getCandlePaneHeight(chart);
+        if (nextCandleH > 0) setCandlePaneHeight(nextCandleH);
         const v = viewRef.current;
         if (v.lockRatio && v.lockedPricePerBar && v.lockedPricePerBar > 0) {
-          applyLockedPriceToBarRatio(chart, v.lockedPricePerBar);
+          applyLockedPriceToBarRatioFast(chart, v.lockedPricePerBar);
         }
         updateCountdownBadgePosition();
       });
@@ -701,12 +747,19 @@ export default function ChartInstance({
       cancelled = true;
       setChartReady(false);
       if (publishTimerRef.current) clearTimeout(publishTimerRef.current);
+      if (badgeRafRef.current !== null) {
+        cancelAnimationFrame(badgeRafRef.current);
+        badgeRafRef.current = null;
+      }
+      if (zoomRafRef.current !== null) {
+        cancelAnimationFrame(zoomRafRef.current);
+        zoomRafRef.current = null;
+      }
       resizeObserver?.disconnect();
       if (instance && kcRef) {
         instance.unsubscribeAction('onCrosshairChange' as ActionType, handleCrosshairAction);
-        instance.unsubscribeAction('onScroll' as ActionType, handleViewportChange);
-        instance.unsubscribeAction('onZoom' as ActionType, handleViewportChange);
-        instance.unsubscribeAction('onVisibleRangeChange' as ActionType, handleViewportChange);
+        instance.unsubscribeAction('onZoom' as ActionType, handleZoomAction);
+        instance.unsubscribeAction('onVisibleRangeChange' as ActionType, handleVisibleRangeChange);
         instance.unsubscribeAction('onCandleBarClick' as ActionType, handleCandleBarClick);
         kcRef.dispose(instance);
       }
@@ -737,6 +790,93 @@ export default function ChartInstance({
     el.addEventListener('wheel', onWheel, { passive: false, capture: true });
     return () => el.removeEventListener('wheel', onWheel, { capture: true });
   }, [chartReady, pane.id, updatePaneView]);
+
+  // Smooth 60fps mobile touch vertical panning on candle_pane ONLY when in Manual or Lock mode
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || !chartReady) return;
+
+    let active = false;
+    let lastY = 0;
+    let pendingDy = 0;
+    let rafId: number | null = null;
+
+    const onTouchStart = (e: TouchEvent) => {
+      const chart = chartRef.current;
+      if (!chart || e.touches.length !== 1) {
+        active = false;
+        return;
+      }
+      if (activeDrawingToolRef.current || pickTickModeRef.current) {
+        active = false;
+        return;
+      }
+      // In Auto mode, defer 100% to klinecharts' native touch panning
+      if (isCandleYAxisAuto(chart)) {
+        active = false;
+        return;
+      }
+      const rect = el.getBoundingClientRect();
+      const touch = e.touches[0];
+      const localX = touch.clientX - rect.left;
+      const localY = touch.clientY - rect.top;
+      const candleH = getCandlePaneHeight(chart);
+      if (candleH <= 0 || localY >= candleH || localX >= rect.width - 70) {
+        active = false;
+        return;
+      }
+      active = true;
+      lastY = touch.clientY;
+      pendingDy = 0;
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (!active || e.touches.length !== 1) return;
+      const chart = chartRef.current;
+      if (!chart || isCandleYAxisAuto(chart)) {
+        active = false;
+        return;
+      }
+      const touch = e.touches[0];
+      const dy = touch.clientY - lastY;
+      lastY = touch.clientY;
+      if (Math.abs(dy) < 0.25) return;
+      pendingDy += dy;
+      if (rafId === null) {
+        rafId = requestAnimationFrame(() => {
+          rafId = null;
+          const dyToApply = pendingDy;
+          pendingDy = 0;
+          const curChart = chartRef.current;
+          if (!curChart || Math.abs(dyToApply) < 0.25) return;
+          panVerticalYAxisFast(curChart, dyToApply);
+          updateCountdownBadgePosition();
+        });
+      }
+    };
+
+    const onTouchEnd = () => {
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      active = false;
+      pendingDy = 0;
+    };
+
+    el.addEventListener('touchstart', onTouchStart, { passive: true });
+    el.addEventListener('touchmove', onTouchMove, { passive: true });
+    el.addEventListener('touchend', onTouchEnd, { passive: true });
+    el.addEventListener('touchcancel', onTouchEnd, { passive: true });
+
+    return () => {
+      if (rafId !== null) cancelAnimationFrame(rafId);
+      el.removeEventListener('touchstart', onTouchStart);
+      el.removeEventListener('touchmove', onTouchMove);
+      el.removeEventListener('touchend', onTouchEnd);
+      el.removeEventListener('touchcancel', onTouchEnd);
+    };
+  }, [chartReady, updateCountdownBadgePosition]);
 
   // Apply theme & Y-axis scale-type changes ONLY (never rebuild styles on ratio/auto drags)
   useEffect(() => {
@@ -770,7 +910,7 @@ export default function ChartInstance({
     const chart = chartRef.current;
     if (!chartReady || !chart) return;
 
-    const { indicators } = pane;
+    const indicators = pane.indicators;
 
     const ensureMain = (
       name: string,
@@ -859,8 +999,12 @@ export default function ChartInstance({
       chart.removeIndicator(STOCH_RSI_PANE_ID);
     }
 
+    requestAnimationFrame(() => {
+      const nextH = getCandlePaneHeight(chart);
+      if (nextH > 0) setCandlePaneHeight(nextH);
+    });
     schedulePublishTickSnapshot();
-  }, [chartReady, pane, pane.indicators, indicatorParams, theme, schedulePublishTickSnapshot]);
+  }, [chartReady, pane.assetType, pane.indicators, indicatorParams, theme, schedulePublishTickSnapshot]);
 
   // Publish tick snapshot whenever pinnedTick changes
   useEffect(() => {
@@ -1303,6 +1447,17 @@ export default function ChartInstance({
     if (!chartRef.current) return;
     e.preventDefault();
     e.stopPropagation();
+
+    // Reliable mobile double-tap detection (mobile browsers often skip dblclick on touch-none)
+    const now = e.timeStamp;
+    const lastTap = lastYAxisTapRef.current;
+    if (lastTap && now - lastTap.time < 300 && Math.abs(e.clientY - lastTap.y) < 18) {
+      lastYAxisTapRef.current = null;
+      handleYAxisDoubleClick();
+      return;
+    }
+    lastYAxisTapRef.current = { time: now, y: e.clientY };
+
     e.currentTarget.setPointerCapture(e.pointerId);
     yAxisDragRef.current = { active: true, lastY: e.clientY, pendingFactor: 1, rafId: null };
   };
@@ -1361,10 +1516,12 @@ export default function ChartInstance({
       finalizeYAxisLayout(chart);
     }
     updateCountdownBadgePosition();
-    updatePaneView(pane.id, {
-      autoScale: false,
-      ...(viewRef.current.lockRatio ? { lockedPricePerBar: viewRef.current.lockedPricePerBar } : {}),
-    });
+    if (viewRef.current.autoScale !== false || viewRef.current.lockRatio) {
+      updatePaneView(pane.id, {
+        autoScale: false,
+        ...(viewRef.current.lockRatio ? { lockedPricePerBar: viewRef.current.lockedPricePerBar } : {}),
+      });
+    }
   };
 
   const handleYAxisDoubleClick = () => {
@@ -1476,7 +1633,7 @@ export default function ChartInstance({
           }`}
         />
 
-        {/* Direct touch/mouse Y-axis drag strip for manual price scaling (double-tap resets Auto) */}
+        {/* Direct touch/mouse Y-axis drag strip for manual price scaling (bounded to candle_pane only) */}
         <div
           role="slider"
           aria-label="Drag vertically to scale price axis"
@@ -1484,13 +1641,16 @@ export default function ChartInstance({
           aria-valuemax={100}
           aria-valuenow={50}
           tabIndex={-1}
-          title="Drag vertical untuk atur skala harga manual · Double-click untuk Auto"
+          title="Drag vertical untuk atur skala harga manual · Double-tap untuk Auto"
+          style={candlePaneHeight && candlePaneHeight > 0 ? { height: `${candlePaneHeight}px` } : undefined}
           onPointerDown={handleYAxisPointerDown}
           onPointerMove={handleYAxisPointerMove}
           onPointerUp={handleYAxisPointerUp}
           onPointerCancel={handleYAxisPointerUp}
           onDoubleClick={handleYAxisDoubleClick}
-          className="absolute bottom-7 right-0 top-0 z-[15] w-[62px] cursor-ns-resize touch-none select-none active:bg-[var(--tv-gold)]/10 sm:w-[70px]"
+          className={`absolute right-0 top-0 z-[15] w-[62px] cursor-ns-resize touch-none select-none active:bg-[var(--tv-gold)]/10 sm:w-[70px] ${
+            candlePaneHeight && candlePaneHeight > 0 ? '' : 'bottom-[190px]'
+          }`}
         />
 
         {/* TradingView-style subtle bottom-left TV x Karo watermark */}

@@ -481,16 +481,28 @@ export const useTerminalStore = create<TerminalState>()(
     }),
     {
       name: 'tariganview-terminal-v1',
-      version: 4,
+      version: 5,
       storage: createJSONStorage(() =>
         typeof window !== 'undefined' ? window.localStorage : noopStorage,
       ),
       migrate: (persistedState: unknown, version: number) => {
         const prev = (persistedState ?? {}) as Partial<TerminalState>;
         const prevPanes = Array.isArray(prev.panes) ? prev.panes : [];
-        const panes = DEFAULT_PANES.map((def, idx) =>
-          sanitizePane(prevPanes[idx] ?? {}, def),
-        );
+        const panes = DEFAULT_PANES.map((def, idx) => {
+          const sanitized = sanitizePane(prevPanes[idx] ?? {}, def);
+          if (version < 5) {
+            return {
+              ...sanitized,
+              view: {
+                ...sanitized.view,
+                autoScale: true,
+                lockRatio: false,
+                lockedPricePerBar: null,
+              },
+            };
+          }
+          return sanitized;
+        });
         return {
           ...prev,
           theme: version < 2 ? 'dark' : (prev.theme ?? 'dark'),
