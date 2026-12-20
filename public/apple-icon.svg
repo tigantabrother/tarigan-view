@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180" width="180" height="180" fill="none">
+  <rect width="180" height="180" rx="40" fill="#102E24" />
+  <rect x="3" y="3" width="174" height="174" rx="37" stroke="#D9A441" stroke-opacity="0.4" stroke-width="3" />
+  <g transform="translate(15.5 32.5) scale(2.33)">
+    <path d="M3 17 L3 5.5 L8.5 10 L27.5 10 L27.5 17 L21.5 17 L21.5 37.5 L13.5 37.5 L13.5 17 Z" fill="#F6F0E3" />
+    <rect x="13.5" y="10" width="5.2" height="3" fill="#C93338" />
+    <rect x="18.7" y="10" width="4.4" height="3" fill="#D9A441" />
+    <rect x="23.1" y="10" width="4.4" height="3" fill="#C93338" />
+    <rect x="8.5" y="10" width="5" height="1.2" fill="#D9A441" />
+    <polygon points="35.5,6.5 41.2,12.5 35.5,18.5 29.8,12.5" fill="#C93338" />
+    <polygon points="35.5,9.8 38.1,12.5 35.5,15.2 32.9,12.5" fill="#D9A441" />
+    <path d="M29 21.5 L36.8 21.5 L42 32.5 L53.5 9.5 L61 5.5 L58.2 13 L44.5 37.5 L36.5 37.5 Z" fill="#F6F0E3" />
+    <polygon points="38.2,37.5 41,32.6 43.8,37.5" fill="#D9A441" />
+  </g>
+  <path d="M31 153 L42 145 L53 153 L64 145 L75 153 L86 145 L97 153 L108 145 L119 153 L130 145 L141 153 L149 147" stroke="#C93338" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M31 161 L42 153 L53 161 L64 153 L75 161 L86 153 L97 161 L108 153 L119 161 L130 153 L141 161 L149 155" stroke="#D9A441" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" />
+</svg>

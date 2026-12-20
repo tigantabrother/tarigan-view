@@ -1,0 +1,23 @@
+{
+  "name": "TariganView",
+  "short_name": "TV",
+  "description": "Personal financial charting terminal for Crypto USDT, Crypto IDR, and IDX stocks.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#101B17",
+  "theme_color": "#102E24",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/apple-icon.svg",
+      "sizes": "180x180",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

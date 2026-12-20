@@ -1,0 +1,150 @@
+import type { Chart } from 'klinecharts';
+
+interface AxisRangeInternal {
+  from: number;
+  to: number;
+  range: number;
+  realFrom: number;
+  realTo: number;
+  realRange: number;
+}
+
+interface YAxisInternal {
+  getRange: () => AxisRangeInternal;
+  setRange: (range: AxisRangeInternal) => void;
+  setAutoCalcTickFlag: (flag: boolean) => void;
+  getAutoCalcTickFlag: () => boolean;
+  convertToRealValue: (value: number) => number;
+}
+
+interface DrawPaneInternal {
+  getAxisComponent: () => YAxisInternal;
+}
+
+interface ChartInternal extends Chart {
+  getDrawPaneById?: (paneId: string) => DrawPaneInternal | null;
+  adjustPaneViewport?: (
+    shouldMeasureHeight: boolean,
+    shouldMeasureWidth: boolean,
+    shouldUpdate: boolean,
+    shouldAdjustYAxis: boolean,
+    shouldForceAdjustYAxis?: boolean,
+  ) => void;
+}
+
+const CANDLE_PANE_ID = 'candle_pane';
+
+function getCandleYAxis(chart: Chart): { internal: ChartInternal; yAxis: YAxisInternal; paneHeight: number } | null {
+  const internal = chart as ChartInternal;
+  const pane = internal.getDrawPaneById?.(CANDLE_PANE_ID);
+  const yAxis = pane?.getAxisComponent();
+  const size = chart.getSize(CANDLE_PANE_ID);
+  const paneHeight = size?.height ?? 0;
+  if (!yAxis || paneHeight <= 0) return null;
+  return { internal, yAxis, paneHeight };
+}
+
+function applyRange(internal: ChartInternal, yAxis: YAxisInternal, from: number, to: number): void {
+  const range = to - from;
+  if (!Number.isFinite(from) || !Number.isFinite(to) || range <= 0) return;
+  const realFrom = yAxis.convertToRealValue(from);
+  const realTo = yAxis.convertToRealValue(to);
+  yAxis.setRange({
+    from,
+    to,
+    range,
+    realFrom,
+    realTo,
+    realRange: realTo - realFrom,
+  });
+  internal.adjustPaneViewport?.(false, true, true, false, false);
+}
+
+/**
+ * Returns the current price units per bar-space unit (consistent ratio regardless of pane zoom).
+ */
+export function capturePriceToBarRatio(chart: Chart): number | null {
+  const ctx = getCandleYAxis(chart);
+  if (!ctx) return null;
+  const barSpace = chart.getBarSpace();
+  const currentRange = ctx.yAxis.getRange();
+  if (!Number.isFinite(barSpace) || barSpace <= 0 || !Number.isFinite(currentRange.range) || currentRange.range <= 0) {
+    return null;
+  }
+  return (currentRange.range / ctx.paneHeight) * barSpace;
+}
+
+/**
+ * Enforces a locked price-to-bar ratio while preserving the current vertical center price.
+ */
+export function applyLockedPriceToBarRatio(chart: Chart, lockedPricePerBar: number): boolean {
+  if (!Number.isFinite(lockedPricePerBar) || lockedPricePerBar <= 0) return false;
+  const ctx = getCandleYAxis(chart);
+  if (!ctx) return false;
+  const barSpace = chart.getBarSpace();
+  if (!Number.isFinite(barSpace) || barSpace <= 0) return false;
+
+  const currentRange = ctx.yAxis.getRange();
+  const mid = (currentRange.from + currentRange.to) / 2;
+  const newRange = lockedPricePerBar * (ctx.paneHeight / barSpace);
+  if (!Number.isFinite(newRange) || newRange <= 0) return false;
+
+  applyRange(ctx.internal, ctx.yAxis, mid - newRange / 2, mid + newRange / 2);
+  return true;
+}
+
+/**
+ * Vertically zooms the candle Y-axis around its current midpoint.
+ * scaleFactor > 1 zooms OUT (expands price range), scaleFactor < 1 zooms IN.
+ */
+export function zoomVerticalYAxis(chart: Chart, scaleFactor: number): number | null {
+  const ctx = getCandleYAxis(chart);
+  if (!ctx || !Number.isFinite(scaleFactor) || scaleFactor <= 0) return null;
+
+  const currentRange = ctx.yAxis.getRange();
+  if (!Number.isFinite(currentRange.range) || currentRange.range <= 0) return null;
+
+  const mid = (currentRange.from + currentRange.to) / 2;
+  const newRange = currentRange.range * scaleFactor;
+  if (!Number.isFinite(newRange) || newRange <= 0) return null;
+
+  applyRange(ctx.internal, ctx.yAxis, mid - newRange / 2, mid + newRange / 2);
+  return capturePriceToBarRatio(chart);
+}
+
+/**
+ * Horizontally zooms bars and immediately preserves locked price-to-bar ratio if enabled.
+ */
+export function zoomHorizontal(
+  chart: Chart,
+  scaleDelta: number,
+  lockRatio: boolean,
+  lockedPricePerBar: number | null,
+): void {
+  const size = chart.getSize(CANDLE_PANE_ID);
+  const anchor = size ? { x: size.width * 0.75, y: size.height * 0.5 } : undefined;
+  chart.zoomAtCoordinate(scaleDelta, anchor, 100);
+  if (lockRatio && lockedPricePerBar !== null && lockedPricePerBar > 0) {
+    requestAnimationFrame(() => {
+      applyLockedPriceToBarRatio(chart, lockedPricePerBar);
+    });
+  }
+}
+
+export function resetYAxisAutoScale(chart: Chart): void {
+  const ctx = getCandleYAxis(chart);
+  if (!ctx) return;
+  ctx.yAxis.setAutoCalcTickFlag(true);
+  ctx.internal.adjustPaneViewport?.(false, true, true, true, true);
+}
+
+export function resetFullChartView(chart: Chart): void {
+  const ctx = getCandleYAxis(chart);
+  if (ctx) {
+    ctx.yAxis.setAutoCalcTickFlag(true);
+  }
+  chart.setBarSpace(9);
+  chart.setOffsetRightDistance(60);
+  chart.scrollToRealTime(150);
+  ctx?.internal.adjustPaneViewport?.(false, true, true, true, true);
+}
