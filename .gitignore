@@ -4,3 +4,7 @@ out
 .env*.local
 *.tsbuildinfo
 next-env.d.ts
+
+# Desktop Electron wrapper build artifacts
+desktop/node_modules
+desktop/dist
