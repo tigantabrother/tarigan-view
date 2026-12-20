@@ -52,6 +52,7 @@ import {
   applyLockedPriceToBarRatio,
   applyLockedPriceToBarRatioFast,
   capturePriceToBarRatio,
+  ensureIntegerPaneBounds,
   finalizeYAxisLayout,
   getCandlePaneHeight,
   isCandleYAxisAuto,
@@ -169,7 +170,7 @@ function buildChartStyles(
         showName: true,
         showParams: !isCompact,
         text: {
-          size: isCompact ? 9.5 : 11,
+          size: isCompact ? 10 : 11,
           family: monoFont,
           weight: 'normal',
           color: mutedText,
@@ -182,12 +183,13 @@ function buildChartStyles(
     },
     xAxis: {
       show: true,
+      size: isCompact ? 22 : 24,
       axisLine: { show: true, color: borderColor, size: 1 },
       tickLine: { show: true, length: 3, color: borderColor, size: 1 },
       tickText: {
         show: true,
         color: mutedText,
-        size: isCompact ? 9.5 : 11,
+        size: isCompact ? 10 : 11,
         family: monoFont,
         weight: 'normal',
       },
@@ -678,6 +680,15 @@ export default function ChartInstance({
       schedulePublishTickSnapshot();
     };
 
+    const handlePaneDrag = () => {
+      if (instance) {
+        ensureIntegerPaneBounds(instance);
+        const nextCandleH = getCandlePaneHeight(instance);
+        if (nextCandleH > 0) setCandlePaneHeight(nextCandleH);
+      }
+      updateCountdownBadgePosition();
+    };
+
     const handleCandleBarClick = (raw: unknown) => {
       const evt = raw as { data?: { kLineData?: KLineData; dataIndex?: number }; kLineData?: KLineData; dataIndex?: number } | undefined;
       const bar = evt?.data?.kLineData ?? evt?.kLineData;
@@ -717,19 +728,23 @@ export default function ChartInstance({
       chart.subscribeAction('onCrosshairChange' as ActionType, handleCrosshairAction);
       chart.subscribeAction('onZoom' as ActionType, handleZoomAction);
       chart.subscribeAction('onVisibleRangeChange' as ActionType, handleVisibleRangeChange);
+      chart.subscribeAction('onPaneDrag' as ActionType, handlePaneDrag);
       chart.subscribeAction('onCandleBarClick' as ActionType, handleCandleBarClick);
 
+      ensureIntegerPaneBounds(chart);
       const initialCandleH = getCandlePaneHeight(chart);
       if (initialCandleH > 0) setCandlePaneHeight(initialCandleH);
 
       resizeObserver = new ResizeObserver(() => {
         chart.resize();
+        ensureIntegerPaneBounds(chart);
         const width = containerRef.current?.clientWidth ?? 0;
         const nextCompact = width > 0 && width < 560;
         if (nextCompact !== isCompactRef.current) {
           isCompactRef.current = nextCompact;
           setIsCompactWidth(nextCompact);
           chart.setStyles(buildChartStyles(themeRef.current, viewRef.current, nextCompact));
+          ensureIntegerPaneBounds(chart);
         }
         const nextCandleH = getCandlePaneHeight(chart);
         if (nextCandleH > 0) setCandlePaneHeight(nextCandleH);
@@ -760,6 +775,7 @@ export default function ChartInstance({
         instance.unsubscribeAction('onCrosshairChange' as ActionType, handleCrosshairAction);
         instance.unsubscribeAction('onZoom' as ActionType, handleZoomAction);
         instance.unsubscribeAction('onVisibleRangeChange' as ActionType, handleVisibleRangeChange);
+        instance.unsubscribeAction('onPaneDrag' as ActionType, handlePaneDrag);
         instance.unsubscribeAction('onCandleBarClick' as ActionType, handleCandleBarClick);
         kcRef.dispose(instance);
       }

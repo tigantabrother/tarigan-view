@@ -22,10 +22,13 @@ interface YAxisInternal {
 interface DrawPaneInternal {
   getAxisComponent: () => YAxisInternal;
   update?: (level: number) => void;
+  getBounding?: () => { height: number; width: number };
+  setBounding?: (b: { height?: number }) => void;
 }
 
 interface ChartInternal extends Chart {
   getDrawPaneById?: (paneId: string) => DrawPaneInternal | null;
+  getAllDrawPanes?: () => DrawPaneInternal[];
   adjustPaneViewport?: (
     shouldMeasureHeight: boolean,
     shouldMeasureWidth: boolean,
@@ -90,6 +93,29 @@ function applyRange(internal: ChartInternal, yAxis: YAxisInternal, from: number,
     realRange: realTo - realFrom,
   });
   internal.adjustPaneViewport?.(false, true, true, true, false);
+}
+
+/**
+ * Ensures every draw pane has an exact integer height so klinecharts v9's
+ * Canvas.update(w, h) never skips repainting on Chrome Android (devicePixelContentBox).
+ */
+export function ensureIntegerPaneBounds(chart: Chart): void {
+  const internal = chart as ChartInternal;
+  const panes = internal.getAllDrawPanes?.();
+  if (!Array.isArray(panes) || panes.length === 0) return;
+
+  let changed = false;
+  for (const pane of panes) {
+    const height = pane.getBounding?.().height;
+    if (typeof height === 'number' && Number.isFinite(height) && !Number.isInteger(height)) {
+      pane.setBounding?.({ height: Math.round(height) });
+      changed = true;
+    }
+  }
+
+  if (changed) {
+    internal.adjustPaneViewport?.(true, true, true, false, false);
+  }
 }
 
 /**
