@@ -1302,7 +1302,7 @@ export default function ChartInstance({
     drag.lastY = e.clientY;
     if (Math.abs(dy) < 0.5) return;
     // Dragging down expands price range (compresses candles), dragging up tightens range
-    const factor = Math.exp(dy * 0.008);
+    const factor = Math.exp(dy * 0.012);
     const nextRatio = zoomVerticalYAxis(chart, factor);
     if (nextRatio !== null && nextRatio > 0) {
       viewRef.current = {
@@ -1444,7 +1444,7 @@ export default function ChartInstance({
           onPointerUp={handleYAxisPointerUp}
           onPointerCancel={handleYAxisPointerUp}
           onDoubleClick={handleYAxisDoubleClick}
-          className="absolute bottom-7 right-0 top-0 z-[15] w-[58px] cursor-ns-resize touch-none select-none sm:w-[68px]"
+          className="absolute bottom-7 right-0 top-0 z-[15] w-[62px] cursor-ns-resize touch-none select-none active:bg-[var(--tv-gold)]/10 sm:w-[70px]"
         />
 
         {/* TradingView-style subtle bottom-left TV x Karo watermark */}

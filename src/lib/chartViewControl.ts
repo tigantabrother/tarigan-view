@@ -58,7 +58,7 @@ function applyRange(internal: ChartInternal, yAxis: YAxisInternal, from: number,
     realTo,
     realRange: realTo - realFrom,
   });
-  internal.adjustPaneViewport?.(false, true, true, false, false);
+  internal.adjustPaneViewport?.(false, true, true, true, false);
 }
 
 /**
