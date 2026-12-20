@@ -1,11 +1,14 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUp,
   Check,
+  ChevronDown,
+  ChevronRight,
   Copy,
   Crosshair,
+  Layers,
   RefreshCw,
   RotateCcw,
   Terminal,
@@ -19,20 +22,41 @@ import {
   subscribeTickSnapshot,
 } from '@/lib/buddy/tickBridge';
 import { formatPrice } from '@/lib/format';
-import type { BuddyMessage, TickIndicatorSnapshot } from '@/types/market';
+import type {
+  BuddyMessage,
+  MtfBias,
+  MtfContextResponse,
+  TickIndicatorSnapshot,
+  Timeframe,
+} from '@/types/market';
 
 interface CliStatus {
   checked: boolean;
   available: boolean;
   authenticated: boolean;
+  engine: 'antigravity-cli' | 'gemini-api' | 'none';
   message: string;
 }
 
 const QUICK_PROMPTS = [
+  'Cek konfluensi MTF',
+  'Bandingkan 1D vs 1W',
   'Analisis tick ini',
-  'Cek konfluensi indikator aktif',
   'Level kunci & invalidasi',
 ];
+
+function getBiasDotClass(bias: MtfBias): string {
+  switch (bias) {
+    case 'bullish':
+      return 'bg-[var(--tv-up)]';
+    case 'bearish':
+      return 'bg-[var(--tv-down)]';
+    case 'mixed':
+      return 'bg-[var(--tv-gold)]';
+    default:
+      return 'bg-[var(--tv-muted)]';
+  }
+}
 
 function createBuddyMessage(
   prefix: string,
@@ -57,6 +81,8 @@ export function TariganBuddyPanel({
 }: TariganBuddyPanelProps) {
   const activePaneId = useTerminalStore((s) => s.activePaneId);
   const panes = useTerminalStore((s) => s.panes);
+  const indicatorParams = useTerminalStore((s) => s.indicatorParams);
+  const setPaneTimeframe = useTerminalStore((s) => s.setPaneTimeframe);
   const pickTickMode = useTerminalStore((s) => s.pickTickMode);
   const setPickTickMode = useTerminalStore((s) => s.setPickTickMode);
   const pinnedTick = useTerminalStore((s) => s.pinnedTick);
@@ -73,16 +99,36 @@ export function TariganBuddyPanel({
     checked: false,
     available: false,
     authenticated: false,
-    message: 'Checking Antigravity CLI...',
+    engine: 'none',
+    message: 'Checking Buddy engine...',
   });
   const [checkingCli, setCheckingCli] = useState(false);
   const [copiedCmd, setCopiedCmd] = useState(false);
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
   const [historyFilter, setHistoryFilter] = useState<'all' | 'symbol'>('all');
+  const [mtfData, setMtfData] = useState<MtfContextResponse | null>(null);
+  const [mtfLoading, setMtfLoading] = useState(false);
+  const [mtfExpanded, setMtfExpanded] = useState(true);
+  const [mtfRefreshTick, setMtfRefreshTick] = useState(0);
 
   const bottomRef = useRef<HTMLDivElement>(null);
   const activePane = panes.find((p) => p.id === activePaneId) ?? panes[0];
+  const indicatorConfigKey = useMemo(
+    () =>
+      JSON.stringify({
+        ind: activePane?.indicators ?? null,
+        params: indicatorParams,
+      }),
+    [activePane?.indicators, indicatorParams],
+  );
+  const isPinned =
+    pinnedTick !== null &&
+    activePane !== undefined &&
+    pinnedTick.paneId === activePane.id &&
+    pinnedTick.symbol === activePane.symbol &&
+    pinnedTick.timeframe === activePane.timeframe;
+  const pinnedTs = isPinned && pinnedTick ? pinnedTick.timestamp : null;
 
   useEffect(() => {
     const syncLatest = () => {
@@ -104,10 +150,12 @@ export function TariganBuddyPanel({
     let cancelled = false;
     const probe = async () => {
       try {
-        const res = await fetch('/api/buddy', { cache: 'no-store' });
+        const url = isMobileView ? '/api/buddy?mode=mobile' : '/api/buddy';
+        const res = await fetch(url, { cache: 'no-store' });
         const data = (await res.json()) as {
           available: boolean;
           authenticated: boolean;
+          engine?: 'antigravity-cli' | 'gemini-api' | 'none';
           message: string;
         };
         if (cancelled) return;
@@ -115,6 +163,7 @@ export function TariganBuddyPanel({
           checked: true,
           available: Boolean(data.available),
           authenticated: Boolean(data.authenticated),
+          engine: data.engine ?? (data.authenticated ? 'antigravity-cli' : 'none'),
           message: data.message ?? '',
         });
       } catch {
@@ -123,7 +172,8 @@ export function TariganBuddyPanel({
           checked: true,
           available: false,
           authenticated: false,
-          message: 'Unable to check CLI status.',
+          engine: 'none',
+          message: 'Unable to check Buddy engine status.',
         });
       }
     };
@@ -131,25 +181,79 @@ export function TariganBuddyPanel({
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [isMobileView]);
+
+  useEffect(() => {
+    if (!activePane?.symbol) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      setMtfLoading(true);
+      void fetch('/api/mtf', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({
+          symbol: activePane.symbol,
+          assetType: activePane.assetType,
+          primaryTimeframe: activePane.timeframe,
+          indicators: activePane.indicators,
+          indicatorParams,
+          asOfTimestamp: pinnedTs,
+        }),
+      })
+        .then(async (res) => {
+          if (!res.ok) return null;
+          return (await res.json()) as MtfContextResponse;
+        })
+        .then((data) => {
+          if (data && !controller.signal.aborted) {
+            setMtfData(data);
+          }
+        })
+        .catch(() => {
+          // Ignore abort / transient MTF errors
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) {
+            setMtfLoading(false);
+          }
+        });
+    }, 300);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    activePane?.symbol,
+    activePane?.assetType,
+    activePane?.timeframe,
+    indicatorConfigKey,
+    pinnedTs,
+    mtfRefreshTick,
+  ]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, sending]);
 
-  const recheckCli = async () => {
+  const recheckCli = useCallback(async () => {
     setCheckingCli(true);
     try {
-      const res = await fetch('/api/buddy', { cache: 'no-store' });
+      const url = isMobileView ? '/api/buddy?mode=mobile' : '/api/buddy';
+      const res = await fetch(url, { cache: 'no-store' });
       const data = (await res.json()) as {
         available: boolean;
         authenticated: boolean;
+        engine?: 'antigravity-cli' | 'gemini-api' | 'none';
         message: string;
       };
       setCliStatus({
         checked: true,
         available: Boolean(data.available),
         authenticated: Boolean(data.authenticated),
+        engine: data.engine ?? (data.authenticated ? 'antigravity-cli' : 'none'),
         message: data.message ?? '',
       });
     } catch {
@@ -157,12 +261,13 @@ export function TariganBuddyPanel({
         checked: true,
         available: false,
         authenticated: false,
-        message: 'Unable to check CLI status.',
+        engine: 'none',
+        message: 'Unable to check Buddy engine status.',
       });
     } finally {
       setCheckingCli(false);
     }
-  };
+  }, [isMobileView]);
 
   const handleCopyLoginCmd = async () => {
     try {
@@ -210,6 +315,9 @@ export function TariganBuddyPanel({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           snapshot,
+          indicators: activePane?.indicators,
+          indicatorParams,
+          preferApi: isMobileView,
           question,
           history,
         }),
@@ -218,13 +326,21 @@ export function TariganBuddyPanel({
         ok: boolean;
         answer?: string;
         durationMs?: number;
+        mtfTimeframes?: Timeframe[];
+        engine?: 'antigravity-cli' | 'gemini-api' | 'none';
         needsLogin?: boolean;
         cliCommand?: string;
         error?: string;
       };
 
       if (data.ok && data.answer) {
-        setCliStatus((prev) => ({ ...prev, checked: true, available: true, authenticated: true }));
+        setCliStatus((prev) => ({
+          ...prev,
+          checked: true,
+          available: true,
+          authenticated: true,
+          engine: data.engine ?? prev.engine,
+        }));
         addBuddyMessage(
           createBuddyMessage('a', {
             role: 'assistant',
@@ -232,6 +348,7 @@ export function TariganBuddyPanel({
             tickIso: snapshot.tickIso,
             symbol: snapshot.symbol,
             timeframe: snapshot.timeframe,
+            mtfTimeframes: data.mtfTimeframes,
             durationMs: data.durationMs,
           }),
         );
@@ -279,13 +396,6 @@ export function TariganBuddyPanel({
       })
     : '—';
 
-  const isPinned =
-    pinnedTick !== null &&
-    activePane !== undefined &&
-    pinnedTick.paneId === activePane.id &&
-    pinnedTick.symbol === activePane.symbol &&
-    pinnedTick.timeframe === activePane.timeframe;
-
   const containerClass = embeddedInRightPanel
     ? 'flex h-full min-h-0 flex-1 flex-col bg-transparent text-[var(--tv-text)]'
     : isMobileView
@@ -328,12 +438,14 @@ export function TariganBuddyPanel({
                 }
               >
                 {!cliStatus.checked
-                  ? 'Checking CLI...'
+                  ? 'Checking...'
                   : cliStatus.authenticated
-                    ? 'CLI ready'
+                    ? cliStatus.engine === 'gemini-api'
+                      ? 'API ready'
+                      : 'CLI ready'
                     : cliStatus.available
                       ? 'Login required'
-                      : 'Local PC only'}
+                      : 'API key needed'}
               </span>
             </div>
           </div>
@@ -379,16 +491,16 @@ export function TariganBuddyPanel({
 
       {/* Scrollable Body */}
       <div className="flex-1 space-y-3.5 overflow-y-auto p-3.5">
-        {/* CLI Status Notice Card */}
+        {/* CLI / API Status Notice Card */}
         {cliStatus.checked && !cliStatus.available && (
           <div className="rounded-xl border border-[var(--tv-border-strong)] bg-[var(--tv-bg)]/70 p-3.5 text-[12px]">
             <div className="mb-1 flex items-center gap-1.5 font-semibold text-[var(--tv-gold)]">
               <Terminal className="h-3.5 w-3.5" />
-              Mode Cloud (Readout Live)
+              Engine Cloud belum aktif
             </div>
             <p className="text-[11px] leading-relaxed text-[var(--tv-muted)]">
               {cliStatus.message ||
-                'Antigravity CLI hanya berjalan di PC lokal. Buka lewat desktop atau Wi-Fi LAN untuk chat Buddy — riwayat chat & indikator tetap tersinkron.'}
+                'Tambahkan TARIGAN_GEMINI_API_KEY di Vercel Environment Variables agar Tarigan Buddy aktif di mobile/cloud.'}
             </p>
           </div>
         )}
@@ -658,6 +770,178 @@ export function TariganBuddyPanel({
           </div>
         )}
 
+        {/* Multi-Timeframe Active-Indicator Matrix */}
+        {activePane && (
+          <div className="rounded-xl border border-[var(--tv-border)] bg-[var(--tv-bg)]/70">
+            <div className="flex items-center justify-between gap-2 px-3 py-2">
+              <button
+                type="button"
+                onClick={() => setMtfExpanded((v) => !v)}
+                className="flex min-w-0 flex-1 items-center gap-1.5 text-left text-[11px] font-semibold text-[var(--tv-text)]"
+              >
+                {mtfExpanded ? (
+                  <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[var(--tv-muted)]" />
+                ) : (
+                  <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--tv-muted)]" />
+                )}
+                <Layers className="h-3.5 w-3.5 shrink-0 text-[var(--tv-gold)]" />
+                <span className="truncate">
+                  Multi-Timeframe ({mtfData?.timeframes.length ?? 0} TF)
+                </span>
+                {mtfLoading && (
+                  <RefreshCw className="h-3 w-3 shrink-0 animate-spin text-[var(--tv-muted)]" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => setMtfRefreshTick((n) => n + 1)}
+                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-[var(--tv-muted)] transition-colors hover:bg-[var(--tv-hover)] hover:text-[var(--tv-text)]"
+                title="Refresh MTF active indicators"
+                aria-label="Refresh MTF"
+              >
+                <RefreshCw className={`h-3 w-3 ${mtfLoading ? 'animate-spin' : ''}`} />
+              </button>
+            </div>
+
+            {mtfExpanded && (
+              <div className="border-t border-[var(--tv-border)] p-1.5">
+                {!mtfData || mtfData.timeframes.length === 0 ? (
+                  <div className="px-2 py-3 text-center text-[11px] text-[var(--tv-muted)]">
+                    {mtfLoading
+                      ? 'Menghitung indikator aktif di semua timeframe...'
+                      : 'Data MTF belum tersedia.'}
+                  </div>
+                ) : (
+                  <div className="space-y-1">
+                    {mtfData.timeframes.map((row) => {
+                      const isCurrent = row.timeframe === activePane.timeframe;
+                      const ind = row.activeIndicators;
+                      const hasSignals =
+                        Boolean(ind.stochRsi) ||
+                        Boolean(ind.ao) ||
+                        Boolean(ind.ema?.length) ||
+                        Boolean(ind.volumeProfile) ||
+                        Boolean(ind.vwap) ||
+                        Boolean(ind.autoFib);
+                      return (
+                        <button
+                          key={row.timeframe}
+                          type="button"
+                          onClick={() => setPaneTimeframe(activePane.id, row.timeframe)}
+                          className={`flex w-full items-center justify-between gap-2 rounded-lg border px-2 py-1.5 text-left transition-colors ${
+                            isCurrent
+                              ? 'border-[var(--tv-border-strong)] bg-[var(--tv-surface-elevated)]'
+                              : 'border-transparent hover:border-[var(--tv-border)] hover:bg-[var(--tv-hover)]/60'
+                          }`}
+                          title={`Switch chart to ${row.timeframe}`}
+                        >
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            <span className={`h-2 w-2 rounded-full ${getBiasDotClass(row.bias)}`} />
+                            <span
+                              className={`w-7 font-mono text-[11px] font-semibold tabular-nums ${
+                                isCurrent ? 'text-[var(--tv-gold)]' : 'text-[var(--tv-text)]'
+                              }`}
+                            >
+                              {row.timeframe}
+                            </span>
+                          </div>
+
+                          <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-1 font-mono text-[9.5px] tabular-nums">
+                            {ind.stochRsi && (
+                              <span
+                                className={`rounded px-1 py-0.5 font-medium ${
+                                  ind.stochRsi.zone === 'oversold'
+                                    ? 'bg-[var(--tv-up)]/15 text-[var(--tv-up)]'
+                                    : ind.stochRsi.zone === 'overbought'
+                                      ? 'bg-[var(--tv-down)]/15 text-[var(--tv-down)]'
+                                      : 'bg-[var(--tv-hover)] text-[var(--tv-text)]'
+                                }`}
+                              >
+                                SR {Math.round(ind.stochRsi.k)}/{Math.round(ind.stochRsi.d)}
+                                {ind.stochRsi.zone === 'oversold'
+                                  ? ' OS'
+                                  : ind.stochRsi.zone === 'overbought'
+                                    ? ' OB'
+                                    : ''}
+                                {ind.stochRsi.crossover === 'bullish_cross'
+                                  ? ' ↑X'
+                                  : ind.stochRsi.crossover === 'bearish_cross'
+                                    ? ' ↓X'
+                                    : ''}
+                              </span>
+                            )}
+                            {ind.ao && (
+                              <span
+                                className={`rounded px-1 py-0.5 font-medium ${
+                                  ind.ao.color === 'green'
+                                    ? 'bg-[var(--tv-up)]/12 text-[var(--tv-up)]'
+                                    : 'bg-[var(--tv-down)]/12 text-[var(--tv-down)]'
+                                }`}
+                              >
+                                AO {ind.ao.value > 0 ? '+' : ''}
+                                {Math.abs(ind.ao.value) >= 100
+                                  ? ind.ao.value.toFixed(0)
+                                  : ind.ao.value.toFixed(1)}
+                              </span>
+                            )}
+                            {ind.ema && ind.ema.length > 0 && (
+                              <span
+                                className={`rounded px-1 py-0.5 font-medium ${
+                                  ind.ema.every((e) => e.closeRelation === 'above')
+                                    ? 'bg-[var(--tv-up)]/12 text-[var(--tv-up)]'
+                                    : ind.ema.every((e) => e.closeRelation === 'below')
+                                      ? 'bg-[var(--tv-down)]/12 text-[var(--tv-down)]'
+                                      : 'bg-[var(--tv-gold)]/12 text-[var(--tv-gold)]'
+                                }`}
+                              >
+                                {ind.ema.every((e) => e.closeRelation === 'above')
+                                  ? '>EMA'
+                                  : ind.ema.every((e) => e.closeRelation === 'below')
+                                    ? '<EMA'
+                                    : '≈EMA'}
+                              </span>
+                            )}
+                            {ind.volumeProfile && (
+                              <span className="rounded bg-[var(--tv-gold)]/12 px-1 py-0.5 text-[var(--tv-gold)]">
+                                {ind.volumeProfile.position === 'above_VAH'
+                                  ? '>VAH'
+                                  : ind.volumeProfile.position === 'below_VAL'
+                                    ? '<VAL'
+                                    : 'VA'}
+                              </span>
+                            )}
+                            {ind.vwap && (
+                              <span
+                                className={`rounded px-1 py-0.5 ${
+                                  ind.vwap.closeRelation === 'above'
+                                    ? 'bg-[var(--tv-up)]/12 text-[var(--tv-up)]'
+                                    : 'bg-[var(--tv-down)]/12 text-[var(--tv-down)]'
+                                }`}
+                              >
+                                {ind.vwap.closeRelation === 'above' ? '>VWAP' : '<VWAP'}
+                              </span>
+                            )}
+                            {!ind.stochRsi && !ind.ao && ind.autoFib?.nearestSupport && (
+                              <span className="rounded bg-[var(--tv-hover)] px-1 py-0.5 text-[var(--tv-muted)]">
+                                F:{ind.autoFib.nearestSupport.ratio}
+                              </span>
+                            )}
+                            {!hasSignals && (
+                              <span className="text-[var(--tv-muted)]">
+                                {formatPrice(row.ohlcv.close, mtfData.assetType)}
+                              </span>
+                            )}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Quick Prompt Chips */}
         <div className="flex flex-wrap gap-1.5">
           {QUICK_PROMPTS.map((qp) => (
@@ -739,9 +1023,16 @@ export function TariganBuddyPanel({
                   <div className="whitespace-pre-wrap break-words">{msg.content}</div>
                 )}
                 {msg.symbol && msg.role !== 'error' && (
-                  <div className="mt-2 font-mono text-[10px] opacity-70">
-                    {msg.symbol} · {msg.timeframe}
-                    {msg.durationMs ? ` · ${(msg.durationMs / 1000).toFixed(1)}s` : ''}
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5 font-mono text-[10px] opacity-75">
+                    <span>
+                      {msg.symbol} · {msg.timeframe}
+                      {msg.durationMs ? ` · ${(msg.durationMs / 1000).toFixed(1)}s` : ''}
+                    </span>
+                    {msg.mtfTimeframes && msg.mtfTimeframes.length > 1 && (
+                      <span className="rounded-md border border-[var(--tv-gold)]/35 bg-[var(--tv-gold)]/12 px-1.5 py-0.5 text-[9px] font-semibold text-[var(--tv-gold)]">
+                        MTF · {msg.mtfTimeframes.length} TF
+                      </span>
+                    )}
                   </div>
                 )}
               </div>
@@ -781,7 +1072,7 @@ export function TariganBuddyPanel({
           />
           <div className="flex items-center justify-between gap-2">
             <span className="text-[10px] text-[var(--tv-muted)]">
-              Active indicators only
+              Active indicators · MTF
             </span>
             <button
               type="submit"

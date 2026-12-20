@@ -12,14 +12,23 @@ import type {
   DrawingToolType,
   IndicatorParams,
   LayoutType,
+  MobileTab,
   PinnedTickState,
+  PriceAlert,
   RightPanelTab,
   SyncConfig,
   ThemeMode,
   TickerQuote,
   Timeframe,
+  TradePlanNote,
   WatchlistItem,
 } from '@/types/market';
+
+let idSeq = 0;
+function createId(prefix: string): string {
+  idSeq += 1;
+  return `${prefix}-${Date.now()}-${idSeq}`;
+}
 import { formatDisplayName, normalizeSymbol } from '@/lib/format';
 
 export const DEFAULT_VIEW: ChartViewConfig = {
@@ -122,11 +131,13 @@ export interface TerminalState {
   activeDrawingTool: DrawingToolType;
   magnetMode: boolean;
   defaultDrawingStyle: DrawingStyleConfig;
-  mobileTab: 'watchlist' | 'chart' | 'buddy';
+  mobileTab: MobileTab;
   mobileDrawTrayOpen: boolean;
   pickTickMode: boolean;
   pinnedTick: PinnedTickState;
   buddyMessages: BuddyMessage[];
+  priceAlerts: PriceAlert[];
+  tradePlans: TradePlanNote[];
   searchOpen: boolean;
   indicatorModalOpen: boolean;
   selectedOverlayInfo: { paneId: string; overlayId: string } | null;
@@ -153,8 +164,9 @@ export interface TerminalState {
   setDefaultDrawingStyle: (patch: Partial<DrawingStyleConfig>) => void;
   setWatchlistOpen: (open: boolean) => void;
   setRightPanelTab: (tab: RightPanelTab) => void;
+  openMarket: () => void;
   openBuddy: () => void;
-  setMobileTab: (tab: 'watchlist' | 'chart' | 'buddy') => void;
+  setMobileTab: (tab: MobileTab) => void;
   setMobileDrawTrayOpen: (open: boolean) => void;
   toggleMobileDrawTray: () => void;
   setPickTickMode: (enabled: boolean) => void;
@@ -162,6 +174,15 @@ export interface TerminalState {
   addBuddyMessage: (msg: BuddyMessage) => void;
   setBuddyMessages: (msgs: BuddyMessage[]) => void;
   clearBuddyMessages: (symbol?: string) => void;
+  addPriceAlert: (alert: Omit<PriceAlert, 'id' | 'createdAt' | 'active'>) => void;
+  removePriceAlert: (id: string) => void;
+  togglePriceAlert: (id: string) => void;
+  markAlertTriggered: (id: string, triggeredAt: number) => void;
+  resetPriceAlert: (id: string) => void;
+  setPriceAlerts: (alerts: PriceAlert[]) => void;
+  addTradePlan: (plan: Omit<TradePlanNote, 'id' | 'createdAt' | 'updatedAt'>) => void;
+  removeTradePlan: (id: string) => void;
+  setTradePlans: (plans: TradePlanNote[]) => void;
   setSearchOpen: (open: boolean) => void;
   setIndicatorModalOpen: (open: boolean) => void;
   setSelectedOverlayInfo: (info: { paneId: string; overlayId: string } | null) => void;
@@ -224,6 +245,8 @@ export const useTerminalStore = create<TerminalState>()(
       pickTickMode: false,
       pinnedTick: null,
       buddyMessages: [],
+      priceAlerts: [],
+      tradePlans: [],
       searchOpen: false,
       indicatorModalOpen: false,
       selectedOverlayInfo: null,
@@ -369,6 +392,12 @@ export const useTerminalStore = create<TerminalState>()(
         })),
       setWatchlistOpen: (open) => set({ watchlistOpen: open }),
       setRightPanelTab: (tab) => set({ rightPanelTab: tab }),
+      openMarket: () =>
+        set({
+          watchlistOpen: true,
+          rightPanelTab: 'market',
+          mobileTab: 'market',
+        }),
       openBuddy: () =>
         set({
           watchlistOpen: true,
@@ -395,6 +424,55 @@ export const useTerminalStore = create<TerminalState>()(
             ? s.buddyMessages.filter((m) => m.symbol !== symbol)
             : [],
         })),
+      addPriceAlert: (alert) =>
+        set((s) => {
+          const item: PriceAlert = {
+            ...alert,
+            id: createId('al'),
+            active: true,
+            createdAt: Date.now(),
+          };
+          return { priceAlerts: [item, ...s.priceAlerts].slice(0, 50) };
+        }),
+      removePriceAlert: (id) =>
+        set((s) => ({
+          priceAlerts: s.priceAlerts.filter((a) => a.id !== id),
+        })),
+      togglePriceAlert: (id) =>
+        set((s) => ({
+          priceAlerts: s.priceAlerts.map((a) =>
+            a.id === id ? { ...a, active: !a.active, triggeredAt: !a.active ? undefined : a.triggeredAt } : a,
+          ),
+        })),
+      markAlertTriggered: (id, triggeredAt) =>
+        set((s) => ({
+          priceAlerts: s.priceAlerts.map((a) =>
+            a.id === id ? { ...a, active: false, triggeredAt } : a,
+          ),
+        })),
+      resetPriceAlert: (id) =>
+        set((s) => ({
+          priceAlerts: s.priceAlerts.map((a) =>
+            a.id === id ? { ...a, active: true, triggeredAt: undefined } : a,
+          ),
+        })),
+      setPriceAlerts: (alerts) => set({ priceAlerts: alerts.slice(0, 50) }),
+      addTradePlan: (plan) =>
+        set((s) => {
+          const now = Date.now();
+          const item: TradePlanNote = {
+            ...plan,
+            id: createId('tp'),
+            createdAt: now,
+            updatedAt: now,
+          };
+          return { tradePlans: [item, ...s.tradePlans].slice(0, 100) };
+        }),
+      removeTradePlan: (id) =>
+        set((s) => ({
+          tradePlans: s.tradePlans.filter((p) => p.id !== id),
+        })),
+      setTradePlans: (plans) => set({ tradePlans: plans.slice(0, 100) }),
       setSearchOpen: (open) => set({ searchOpen: open }),
       setIndicatorModalOpen: (open) => set({ indicatorModalOpen: open }),
       setSelectedOverlayInfo: (info) => set({ selectedOverlayInfo: info }),
@@ -402,7 +480,7 @@ export const useTerminalStore = create<TerminalState>()(
     }),
     {
       name: 'tariganview-terminal-v1',
-      version: 3,
+      version: 4,
       storage: createJSONStorage(() =>
         typeof window !== 'undefined' ? window.localStorage : noopStorage,
       ),
@@ -426,6 +504,8 @@ export const useTerminalStore = create<TerminalState>()(
               : (prev.defaultDrawingStyle ?? { color: '#34A87C', size: 1.5, style: 'solid' as const }),
           rightPanelTab: prev.rightPanelTab ?? 'watchlist',
           buddyMessages: Array.isArray(prev.buddyMessages) ? prev.buddyMessages.slice(-100) : [],
+          priceAlerts: Array.isArray(prev.priceAlerts) ? prev.priceAlerts.slice(0, 50) : [],
+          tradePlans: Array.isArray(prev.tradePlans) ? prev.tradePlans.slice(0, 100) : [],
         };
       },
       partialize: (state) => ({
@@ -445,6 +525,8 @@ export const useTerminalStore = create<TerminalState>()(
         magnetMode: state.magnetMode,
         defaultDrawingStyle: state.defaultDrawingStyle,
         buddyMessages: state.buddyMessages.slice(-100),
+        priceAlerts: state.priceAlerts.slice(0, 50),
+        tradePlans: state.tradePlans.slice(0, 100),
       }),
       onRehydrateStorage: () => (state) => {
         state?.setHasHydrated(true);

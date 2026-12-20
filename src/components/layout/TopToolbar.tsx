@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Activity,
   ChevronDown,
   Cloud,
   Download,
@@ -43,9 +44,12 @@ export function TopToolbar() {
   const watchlistOpen = useTerminalStore((s) => s.watchlistOpen);
   const setWatchlistOpen = useTerminalStore((s) => s.setWatchlistOpen);
   const rightPanelTab = useTerminalStore((s) => s.rightPanelTab);
+  const openMarket = useTerminalStore((s) => s.openMarket);
   const openBuddy = useTerminalStore((s) => s.openBuddy);
+  const priceAlerts = useTerminalStore((s) => s.priceAlerts);
   const setSearchOpen = useTerminalStore((s) => s.setSearchOpen);
   const setIndicatorModalOpen = useTerminalStore((s) => s.setIndicatorModalOpen);
+  const activeAlertCount = priceAlerts.filter((a) => a.active).length;
 
   const [layoutMenuOpen, setLayoutMenuOpen] = useState(false);
   const [backupMenuOpen, setBackupMenuOpen] = useState(false);
@@ -205,8 +209,27 @@ export function TopToolbar() {
         </button>
       </div>
 
-      {/* Right Cluster: Buddy CTA, Layout, Backup, Theme, Right Panel */}
+      {/* Right Cluster: Market, Buddy CTA, Layout, Backup, Theme, Right Panel */}
       <div className="flex shrink-0 items-center gap-1.5">
+        <button
+          type="button"
+          onClick={openMarket}
+          className={`hidden h-9 items-center gap-1.5 rounded-xl border px-2.5 text-[12px] font-semibold transition-colors lg:inline-flex ${
+            watchlistOpen && rightPanelTab === 'market'
+              ? 'border-[var(--tv-active-bg)] bg-[var(--tv-active-bg)] text-[var(--tv-active-fg)] shadow-sm'
+              : 'border-[var(--tv-border)] bg-[var(--tv-bg)] text-[var(--tv-text)] hover:border-[var(--tv-border-strong)] hover:bg-[var(--tv-surface-elevated)]'
+          }`}
+          title="Open Market Depth, Running Trade & Alerts"
+        >
+          <Activity className="h-3.5 w-3.5 text-[var(--tv-accent)]" />
+          <span className="hidden xl:inline">Market</span>
+          {activeAlertCount > 0 && (
+            <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--tv-gold)]/20 px-1 font-mono text-[9px] font-bold text-[var(--tv-gold)]">
+              {activeAlertCount}
+            </span>
+          )}
+        </button>
+
         <button
           type="button"
           onClick={openBuddy}

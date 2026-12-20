@@ -45,3 +45,9 @@ create policy "tarigan_drawings_all"
   for all
   using (true)
   with check (true);
+
+-- Optional columns for Stockbit-inspired Price Alerts & Trade Plans sync
+alter table public.tarigan_terminal_state
+  add column if not exists price_alerts jsonb not null default '[]'::jsonb;
+alter table public.tarigan_terminal_state
+  add column if not exists trade_plans jsonb not null default '[]'::jsonb;

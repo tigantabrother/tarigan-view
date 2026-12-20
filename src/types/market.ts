@@ -6,7 +6,11 @@ export type LayoutType = '1x1' | '1x2' | '2x1' | '2x2';
 
 export type ThemeMode = 'light' | 'dark';
 
-export type RightPanelTab = 'watchlist' | 'buddy';
+export type RightPanelTab = 'watchlist' | 'market' | 'buddy';
+
+export type MobileTab = 'watchlist' | 'chart' | 'market' | 'buddy';
+
+export type MtfBias = 'bullish' | 'bearish' | 'mixed' | 'neutral';
 
 export type YAxisScaleType = 'normal' | 'log' | 'percentage';
 
@@ -226,6 +230,123 @@ export interface TickIndicatorSnapshot {
   drawings: TickDrawingSnapshot[];
 }
 
+export interface MtfTimeframeSnapshot {
+  timeframe: Timeframe;
+  tickTimestamp: number;
+  tickIso: string;
+  totalBars: number;
+  ohlcv: {
+    open: number;
+    high: number;
+    low: number;
+    close: number;
+    volume: number;
+  };
+  barChangePct: number | null;
+  bias: MtfBias;
+  activeIndicators: TickIndicatorSnapshot['activeIndicators'];
+}
+
+export interface MtfContextResponse {
+  symbol: string;
+  assetType: AssetType;
+  primaryTimeframe: Timeframe;
+  asOfTimestamp: number | null;
+  activeIndicatorNames: string[];
+  disabledIndicatorNames: string[];
+  timeframes: MtfTimeframeSnapshot[];
+  unavailableTimeframes: Array<{ timeframe: Timeframe; reason: string }>;
+  computedAt: number;
+}
+
+export interface OrderbookLevel {
+  price: number;
+  volume: number;
+  total: number;
+  quoteValue: number;
+}
+
+export interface RunningTradeItem {
+  id: string;
+  price: number;
+  qty: number;
+  quoteValue: number;
+  side: 'buy' | 'sell';
+  timestamp: number;
+}
+
+export interface IdxLimitsInfo {
+  ara: number;
+  arb: number;
+  tickSize: number;
+  lotSize: 100;
+}
+
+export interface AssetKeyStats {
+  name?: string;
+  exchange?: string;
+  last: number;
+  prevClose: number | null;
+  open: number | null;
+  high: number | null;
+  low: number | null;
+  avgPrice: number | null;
+  change: number;
+  changePercent: number;
+  volume: number | null;
+  quoteVolume: number | null;
+  tradeCount?: number | null;
+  week52High?: number | null;
+  week52Low?: number | null;
+  change7dPct?: number | null;
+  bestBid?: number | null;
+  bestAsk?: number | null;
+  idxLimits?: IdxLimitsInfo | null;
+}
+
+export interface MarketDepthApiResponse {
+  symbol: string;
+  assetType: AssetType;
+  source: string;
+  orderbookAvailable: boolean;
+  orderbookNote?: string;
+  bids: OrderbookLevel[];
+  asks: OrderbookLevel[];
+  bidTotalVol: number;
+  askTotalVol: number;
+  bidRatioPct: number;
+  spread: number | null;
+  spreadPct: number | null;
+  trades: RunningTradeItem[];
+  stats: AssetKeyStats | null;
+  fetchedAt: number;
+}
+
+export interface PriceAlert {
+  id: string;
+  symbol: string;
+  assetType: AssetType;
+  condition: 'above' | 'below';
+  targetPrice: number;
+  note?: string;
+  active: boolean;
+  triggeredAt?: number;
+  createdAt: number;
+}
+
+export interface TradePlanNote {
+  id: string;
+  symbol: string;
+  assetType: AssetType;
+  bias: 'bullish' | 'bearish' | 'neutral';
+  entry?: number;
+  targetPrice?: number;
+  stopLoss?: number;
+  note: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
 export interface BuddyMessage {
   id: string;
   role: 'user' | 'assistant' | 'error';
@@ -234,6 +355,7 @@ export interface BuddyMessage {
   tickIso?: string;
   symbol?: string;
   timeframe?: Timeframe;
+  mtfTimeframes?: Timeframe[];
   durationMs?: number;
   needsLogin?: boolean;
   cliCommand?: string;

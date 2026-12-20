@@ -6,8 +6,10 @@ import type {
   ChartPaneConfig,
   IndicatorParams,
   LayoutType,
+  PriceAlert,
   SavedDrawing,
   ThemeMode,
+  TradePlanNote,
   WatchlistItem,
 } from '@/types/market';
 
@@ -26,6 +28,8 @@ interface CloudTerminalRow {
   watchlist: WatchlistItem[];
   indicator_params: IndicatorParams;
   buddy_messages: BuddyMessage[];
+  price_alerts?: PriceAlert[];
+  trade_plans?: TradePlanNote[];
   updated_at: string;
 }
 
@@ -52,7 +56,7 @@ export async function pushTerminalStateToCloud(): Promise<CloudSyncResult> {
   const profileId = getTariganProfileId();
   const st = useTerminalStore.getState();
 
-  const { error } = await supabase.from('tarigan_terminal_state').upsert({
+  const basePayload = {
     profile_id: profileId,
     theme: st.theme,
     layout: st.layout,
@@ -65,7 +69,23 @@ export async function pushTerminalStateToCloud(): Promise<CloudSyncResult> {
     indicator_params: st.indicatorParams,
     buddy_messages: st.buddyMessages.slice(-100),
     updated_at: new Date().toISOString(),
+  };
+
+  let { error } = await supabase.from('tarigan_terminal_state').upsert({
+    ...basePayload,
+    price_alerts: st.priceAlerts.slice(0, 50),
+    trade_plans: st.tradePlans.slice(0, 100),
   });
+
+  if (
+    error &&
+    (error.code === 'PGRST204' ||
+      error.code === '42703' ||
+      /price_alerts|trade_plans/i.test(error.message ?? ''))
+  ) {
+    const retry = await supabase.from('tarigan_terminal_state').upsert(basePayload);
+    error = retry.error;
+  }
 
   if (error) {
     return { ok: false, configured: true, message: error.message };
@@ -166,6 +186,22 @@ export async function pullTerminalStateFromCloud(): Promise<CloudSyncResult> {
     }
     if (row.indicator_params && typeof row.indicator_params === 'object') {
       st.updateIndicatorParams(row.indicator_params);
+    }
+    if (Array.isArray(row.price_alerts) && row.price_alerts.length > 0) {
+      const byId = new Map<string, PriceAlert>();
+      for (const a of st.priceAlerts) byId.set(a.id, a);
+      for (const a of row.price_alerts) byId.set(a.id, a);
+      st.setPriceAlerts(
+        Array.from(byId.values()).sort((a, b) => b.createdAt - a.createdAt),
+      );
+    }
+    if (Array.isArray(row.trade_plans) && row.trade_plans.length > 0) {
+      const byId = new Map<string, TradePlanNote>();
+      for (const p of st.tradePlans) byId.set(p.id, p);
+      for (const p of row.trade_plans) byId.set(p.id, p);
+      st.setTradePlans(
+        Array.from(byId.values()).sort((a, b) => b.createdAt - a.createdAt),
+      );
     }
   }
 

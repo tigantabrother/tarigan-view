@@ -1,13 +1,15 @@
 'use client';
 
 import React, { useEffect } from 'react';
-import { List, MessageSquareText } from 'lucide-react';
+import { Activity, List, MessageSquareText } from 'lucide-react';
 import { TopToolbar } from '@/components/layout/TopToolbar';
 import { DrawingSidebar, FloatingMobileDrawBar } from '@/components/layout/DrawingSidebar';
 import { WatchlistPanel } from '@/components/layout/WatchlistPanel';
+import { MarketOverviewPanel } from '@/components/layout/MarketOverviewPanel';
 import { TariganBuddyPanel } from '@/components/layout/TariganBuddyPanel';
 import { MobileBottomNav } from '@/components/layout/MobileBottomNav';
 import { SymbolSearchModal } from '@/components/layout/SymbolSearchModal';
+import { PriceAlertToast } from '@/components/alerts/PriceAlertToast';
 import { ChartGrid } from '@/components/chart/ChartGrid';
 import { IndicatorSettings } from '@/components/chart/IndicatorSettings';
 import { useTerminalStore } from '@/store/useTerminalStore';
@@ -143,6 +145,13 @@ export default function HomePage() {
           </div>
         )}
 
+        {/* Mobile Market Overview View */}
+        {mobileTab === 'market' && (
+          <div className="flex min-h-0 flex-1 overflow-hidden min-[480px]:rounded-2xl min-[480px]:border min-[480px]:border-[var(--tv-border)] min-[480px]:shadow-[var(--tv-shadow)] md:hidden">
+            <MarketOverviewPanel isMobileView />
+          </div>
+        )}
+
         {/* Mobile Tarigan Buddy View */}
         {mobileTab === 'buddy' && (
           <div className="flex min-h-0 flex-1 overflow-hidden min-[480px]:rounded-2xl min-[480px]:border min-[480px]:border-[var(--tv-border)] min-[480px]:shadow-[var(--tv-shadow)] md:hidden">
@@ -150,15 +159,15 @@ export default function HomePage() {
           </div>
         )}
 
-        {/* Floating Right Tabbed Sidebar: Watchlist | Tarigan Buddy (Desktop) */}
+        {/* Floating Right Tabbed Sidebar: Watchlist | Market | Tarigan Buddy (Desktop) */}
         {watchlistOpen && (
-          <div className="tv-panel hidden min-h-0 w-[324px] shrink-0 flex-col overflow-hidden bg-[var(--tv-sidebar)] md:flex">
+          <div className="tv-panel hidden min-h-0 w-[344px] shrink-0 flex-col overflow-hidden bg-[var(--tv-sidebar)] md:flex xl:w-[360px]">
             <div className="shrink-0 p-2.5 pb-2">
-              <div className="grid grid-cols-2 gap-1 rounded-xl border border-[var(--tv-border)] bg-[var(--tv-canvas)]/55 p-1">
+              <div className="grid grid-cols-3 gap-1 rounded-xl border border-[var(--tv-border)] bg-[var(--tv-canvas)]/55 p-1">
                 <button
                   type="button"
                   onClick={() => setRightPanelTab('watchlist')}
-                  className={`flex h-8 items-center justify-center gap-1.5 rounded-lg text-[12px] font-semibold transition-colors ${
+                  className={`flex h-8 items-center justify-center gap-1 rounded-lg text-[11.5px] font-semibold transition-colors ${
                     rightPanelTab === 'watchlist'
                       ? 'bg-[var(--tv-active-bg)] text-[var(--tv-active-fg)] shadow-sm'
                       : 'text-[var(--tv-muted)] hover:text-[var(--tv-text)]'
@@ -169,8 +178,20 @@ export default function HomePage() {
                 </button>
                 <button
                   type="button"
+                  onClick={() => setRightPanelTab('market')}
+                  className={`flex h-8 items-center justify-center gap-1 rounded-lg text-[11.5px] font-semibold transition-colors ${
+                    rightPanelTab === 'market'
+                      ? 'bg-[var(--tv-active-bg)] text-[var(--tv-active-fg)] shadow-sm'
+                      : 'text-[var(--tv-muted)] hover:text-[var(--tv-text)]'
+                  }`}
+                >
+                  <Activity className="h-3.5 w-3.5" />
+                  Market
+                </button>
+                <button
+                  type="button"
                   onClick={() => setRightPanelTab('buddy')}
-                  className={`flex h-8 items-center justify-center gap-1.5 rounded-lg text-[12px] font-semibold transition-colors ${
+                  className={`flex h-8 items-center justify-center gap-1 rounded-lg text-[11.5px] font-semibold transition-colors ${
                     rightPanelTab === 'buddy'
                       ? 'bg-[var(--tv-active-bg)] text-[var(--tv-active-fg)] shadow-sm'
                       : 'text-[var(--tv-muted)] hover:text-[var(--tv-text)]'
@@ -186,6 +207,8 @@ export default function HomePage() {
 
             {rightPanelTab === 'watchlist' ? (
               <WatchlistPanel embeddedInRightPanel />
+            ) : rightPanelTab === 'market' ? (
+              <MarketOverviewPanel embeddedInRightPanel />
             ) : (
               <TariganBuddyPanel embeddedInRightPanel />
             )}
@@ -197,6 +220,7 @@ export default function HomePage() {
 
       <SymbolSearchModal />
       <IndicatorSettings />
+      <PriceAlertToast />
     </div>
   );
 }
