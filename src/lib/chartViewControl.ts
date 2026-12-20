@@ -22,7 +22,7 @@ interface YAxisInternal {
 interface DrawPaneInternal {
   getAxisComponent: () => YAxisInternal;
   update?: (level: number) => void;
-  getBounding?: () => { height: number; width: number };
+  getBounding?: () => { height: number; width: number; top?: number };
   setBounding?: (b: { height?: number }) => void;
 }
 
@@ -133,6 +133,43 @@ export function finalizeYAxisLayout(chart: Chart): void {
 export function isCandleYAxisAuto(chart: Chart): boolean {
   const ctx = getCandleYAxis(chart);
   return ctx?.yAxis.getAutoCalcTickFlag() ?? true;
+}
+
+/**
+ * Returns the exact pixel top offset and height of a draw pane.
+ */
+export function getPaneTopAndHeight(
+  chart: Chart,
+  paneId: string,
+): { top: number; height: number } | null {
+  const internal = chart as ChartInternal;
+  const pane = internal.getDrawPaneById?.(paneId);
+  const b = pane?.getBounding?.();
+  if (!b || !Number.isFinite(b.height) || b.height <= 0) return null;
+  return {
+    top: typeof b.top === 'number' && Number.isFinite(b.top) ? b.top : 0,
+    height: Math.round(b.height),
+  };
+}
+
+/**
+ * Resizes an indicator sub-pane cleanly using exact integer height bounds.
+ */
+export function setIndicatorPaneHeight(
+  chart: Chart,
+  paneId: string,
+  nextHeight: number,
+): number | null {
+  const internal = chart as ChartInternal;
+  const pane = internal.getDrawPaneById?.(paneId);
+  if (!pane || !Number.isFinite(nextHeight)) return null;
+
+  const totalH = chart.getSize()?.height ?? 0;
+  const maxH = totalH > 220 ? Math.round(totalH * 0.55) : 260;
+  const clamped = Math.round(Math.max(48, Math.min(maxH, nextHeight)));
+  pane.setBounding?.({ height: clamped });
+  internal.adjustPaneViewport?.(true, true, true, true, false);
+  return clamped;
 }
 
 /**

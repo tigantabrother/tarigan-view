@@ -10,6 +10,7 @@ import {
   RotateCcw,
   SlidersHorizontal,
   Unlock,
+  X,
 } from 'lucide-react';
 import type {
   ActionType,
@@ -55,10 +56,12 @@ import {
   ensureIntegerPaneBounds,
   finalizeYAxisLayout,
   getCandlePaneHeight,
+  getPaneTopAndHeight,
   isCandleYAxisAuto,
   panVerticalYAxisFast,
   resetFullChartView,
   resetYAxisAutoScale,
+  setIndicatorPaneHeight,
   zoomHorizontal,
   zoomVerticalYAxis,
   zoomVerticalYAxisFast,
@@ -347,6 +350,7 @@ export default function ChartInstance({
   const selectedOverlayInfo = useTerminalStore((s) => s.selectedOverlayInfo);
   const updatePaneView = useTerminalStore((s) => s.updatePaneView);
   const resetPaneView = useTerminalStore((s) => s.resetPaneView);
+  const updatePaneIndicators = useTerminalStore((s) => s.updatePaneIndicators);
   const pickTickMode = useTerminalStore((s) => s.pickTickMode);
   const setPickTickMode = useTerminalStore((s) => s.setPickTickMode);
   const pinnedTick = useTerminalStore((s) => s.pinnedTick);
@@ -387,6 +391,17 @@ export default function ChartInstance({
   const [ratioInput, setRatioInput] = useState('');
   const [isCompactWidth, setIsCompactWidth] = useState(false);
   const [candlePaneHeight, setCandlePaneHeight] = useState<number | null>(null);
+  const [subPaneBounds, setSubPaneBounds] = useState<{
+    ao: { top: number; height: number } | null;
+    stoch: { top: number; height: number } | null;
+  }>({ ao: null, stoch: null });
+  const paneResizeDragRef = useRef<{
+    paneId: string;
+    startY: number;
+    startHeight: number;
+    rafId: number | null;
+    pendingHeight: number | null;
+  } | null>(null);
   const yAxisDragRef = useRef<{ active: boolean; lastY: number; pendingFactor: number; rafId: number | null } | null>(null);
   const badgeRafRef = useRef<number | null>(null);
   const zoomRafRef = useRef<number | null>(null);
@@ -680,11 +695,19 @@ export default function ChartInstance({
       schedulePublishTickSnapshot();
     };
 
+    const syncMeasuredPaneBounds = (targetChart: Chart) => {
+      const nextCandleH = getCandlePaneHeight(targetChart);
+      if (nextCandleH > 0) setCandlePaneHeight(nextCandleH);
+      setSubPaneBounds({
+        ao: getPaneTopAndHeight(targetChart, AO_PANE_ID),
+        stoch: getPaneTopAndHeight(targetChart, STOCH_RSI_PANE_ID),
+      });
+    };
+
     const handlePaneDrag = () => {
       if (instance) {
         ensureIntegerPaneBounds(instance);
-        const nextCandleH = getCandlePaneHeight(instance);
-        if (nextCandleH > 0) setCandlePaneHeight(nextCandleH);
+        syncMeasuredPaneBounds(instance);
       }
       updateCountdownBadgePosition();
     };
@@ -732,8 +755,7 @@ export default function ChartInstance({
       chart.subscribeAction('onCandleBarClick' as ActionType, handleCandleBarClick);
 
       ensureIntegerPaneBounds(chart);
-      const initialCandleH = getCandlePaneHeight(chart);
-      if (initialCandleH > 0) setCandlePaneHeight(initialCandleH);
+      syncMeasuredPaneBounds(chart);
 
       resizeObserver = new ResizeObserver(() => {
         chart.resize();
@@ -746,8 +768,7 @@ export default function ChartInstance({
           chart.setStyles(buildChartStyles(themeRef.current, viewRef.current, nextCompact));
           ensureIntegerPaneBounds(chart);
         }
-        const nextCandleH = getCandlePaneHeight(chart);
-        if (nextCandleH > 0) setCandlePaneHeight(nextCandleH);
+        syncMeasuredPaneBounds(chart);
         const v = viewRef.current;
         if (v.lockRatio && v.lockedPricePerBar && v.lockedPricePerBar > 0) {
           applyLockedPriceToBarRatioFast(chart, v.lockedPricePerBar);
@@ -1018,6 +1039,10 @@ export default function ChartInstance({
     requestAnimationFrame(() => {
       const nextH = getCandlePaneHeight(chart);
       if (nextH > 0) setCandlePaneHeight(nextH);
+      setSubPaneBounds({
+        ao: getPaneTopAndHeight(chart, AO_PANE_ID),
+        stoch: getPaneTopAndHeight(chart, STOCH_RSI_PANE_ID),
+      });
     });
     schedulePublishTickSnapshot();
   }, [chartReady, pane.assetType, pane.indicators, indicatorParams, theme, schedulePublishTickSnapshot]);
@@ -1560,6 +1585,77 @@ export default function ChartInstance({
     }
   };
 
+  const handleSubPaneResizeDown = (paneId: string, e: React.PointerEvent<HTMLDivElement>) => {
+    const chart = chartRef.current;
+    if (!chart) return;
+    const cur = getPaneTopAndHeight(chart, paneId);
+    if (!cur) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    paneResizeDragRef.current = {
+      paneId,
+      startY: e.clientY,
+      startHeight: cur.height,
+      rafId: null,
+      pendingHeight: null,
+    };
+  };
+
+  const handleSubPaneResizeMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = paneResizeDragRef.current;
+    const chart = chartRef.current;
+    if (!drag || !chart) return;
+    e.preventDefault();
+    e.stopPropagation();
+    // Dragging separator UP increases the sub-pane height below it
+    const delta = drag.startY - e.clientY;
+    drag.pendingHeight = drag.startHeight + delta;
+    if (drag.rafId === null) {
+      drag.rafId = requestAnimationFrame(() => {
+        const curDrag = paneResizeDragRef.current;
+        const curChart = chartRef.current;
+        if (!curDrag || !curChart || curDrag.pendingHeight === null) return;
+        const targetH = curDrag.pendingHeight;
+        curDrag.pendingHeight = null;
+        curDrag.rafId = null;
+        setIndicatorPaneHeight(curChart, curDrag.paneId, targetH);
+        const nextCandleH = getCandlePaneHeight(curChart);
+        if (nextCandleH > 0) setCandlePaneHeight(nextCandleH);
+        setSubPaneBounds({
+          ao: getPaneTopAndHeight(curChart, AO_PANE_ID),
+          stoch: getPaneTopAndHeight(curChart, STOCH_RSI_PANE_ID),
+        });
+        updateCountdownBadgePosition();
+      });
+    }
+  };
+
+  const handleSubPaneResizeUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = paneResizeDragRef.current;
+    if (!drag) return;
+    if (drag.rafId !== null) {
+      cancelAnimationFrame(drag.rafId);
+    }
+    const chart = chartRef.current;
+    if (chart && drag.pendingHeight !== null) {
+      setIndicatorPaneHeight(chart, drag.paneId, drag.pendingHeight);
+      const nextCandleH = getCandlePaneHeight(chart);
+      if (nextCandleH > 0) setCandlePaneHeight(nextCandleH);
+      setSubPaneBounds({
+        ao: getPaneTopAndHeight(chart, AO_PANE_ID),
+        stoch: getPaneTopAndHeight(chart, STOCH_RSI_PANE_ID),
+      });
+      updateCountdownBadgePosition();
+    }
+    paneResizeDragRef.current = null;
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // Ignore release errors
+    }
+  };
+
   const isAutoScale = (pane.view.autoScale ?? true) && !pane.view.lockRatio;
   const isManualScale = !isAutoScale && !pane.view.lockRatio;
 
@@ -1668,6 +1764,67 @@ export default function ChartInstance({
             candlePaneHeight && candlePaneHeight > 0 ? '' : 'bottom-[190px]'
           }`}
         />
+
+        {/* Touch/Mouse Resize Handles & Quick Hide/Remove Controls for AO & Stoch RSI panes */}
+        {pane.indicators.ao && subPaneBounds.ao && (
+          <>
+            <div
+              role="separator"
+              aria-orientation="horizontal"
+              aria-label="Resize Awesome Oscillator pane"
+              style={{ top: Math.max(24, subPaneBounds.ao.top - 9) }}
+              onPointerDown={(e) => handleSubPaneResizeDown(AO_PANE_ID, e)}
+              onPointerMove={handleSubPaneResizeMove}
+              onPointerUp={handleSubPaneResizeUp}
+              onPointerCancel={handleSubPaneResizeUp}
+              title="Tarik atas/bawah untuk resize window AO"
+              className="group absolute left-0 right-0 z-[18] flex h-[18px] cursor-row-resize touch-none items-center justify-center"
+            >
+              <span className="h-[3px] w-10 rounded-full bg-[var(--tv-border-strong)] opacity-55 transition-all group-hover:w-14 group-hover:bg-[var(--tv-gold)] group-hover:opacity-100 group-active:bg-[var(--tv-gold)]" />
+            </div>
+            <button
+              type="button"
+              onClick={() => updatePaneIndicators(pane.id, { ao: false })}
+              style={{ top: subPaneBounds.ao.top + 4 }}
+              className="absolute right-[66px] z-[17] inline-flex h-5 items-center gap-0.5 rounded-md border border-[var(--tv-border)] bg-[var(--tv-surface)]/85 px-1.5 text-[9.5px] font-semibold text-[var(--tv-muted)] backdrop-blur-sm transition-colors hover:border-[var(--tv-down)]/50 hover:text-[var(--tv-down)] sm:right-[74px]"
+              title="Sembunyikan / hapus Awesome Oscillator"
+              aria-label="Hide Awesome Oscillator"
+            >
+              <span>AO</span>
+              <X className="h-2.5 w-2.5" />
+            </button>
+          </>
+        )}
+
+        {pane.indicators.stochRsi && subPaneBounds.stoch && (
+          <>
+            <div
+              role="separator"
+              aria-orientation="horizontal"
+              aria-label="Resize Stochastic RSI pane"
+              style={{ top: Math.max(24, subPaneBounds.stoch.top - 9) }}
+              onPointerDown={(e) => handleSubPaneResizeDown(STOCH_RSI_PANE_ID, e)}
+              onPointerMove={handleSubPaneResizeMove}
+              onPointerUp={handleSubPaneResizeUp}
+              onPointerCancel={handleSubPaneResizeUp}
+              title="Tarik atas/bawah untuk resize window Stoch RSI"
+              className="group absolute left-0 right-0 z-[18] flex h-[18px] cursor-row-resize touch-none items-center justify-center"
+            >
+              <span className="h-[3px] w-10 rounded-full bg-[var(--tv-border-strong)] opacity-55 transition-all group-hover:w-14 group-hover:bg-[var(--tv-gold)] group-hover:opacity-100 group-active:bg-[var(--tv-gold)]" />
+            </div>
+            <button
+              type="button"
+              onClick={() => updatePaneIndicators(pane.id, { stochRsi: false })}
+              style={{ top: subPaneBounds.stoch.top + 4 }}
+              className="absolute right-[66px] z-[17] inline-flex h-5 items-center gap-0.5 rounded-md border border-[var(--tv-border)] bg-[var(--tv-surface)]/85 px-1.5 text-[9.5px] font-semibold text-[var(--tv-muted)] backdrop-blur-sm transition-colors hover:border-[var(--tv-down)]/50 hover:text-[var(--tv-down)] sm:right-[74px]"
+              title="Sembunyikan / hapus Stochastic RSI"
+              aria-label="Hide Stochastic RSI"
+            >
+              <span>SR</span>
+              <X className="h-2.5 w-2.5" />
+            </button>
+          </>
+        )}
 
         {/* TradingView-style subtle bottom-left TV x Karo watermark */}
         <div
@@ -1813,6 +1970,32 @@ export default function ChartInstance({
               aria-label="Zoom in"
             >
               <Plus className="h-3.5 w-3.5" />
+            </button>
+          </div>
+          <div className="inline-flex items-center gap-0.5 rounded-xl border border-[var(--tv-border)] bg-[var(--tv-bg)] p-0.5">
+            <button
+              type="button"
+              onClick={() => updatePaneIndicators(pane.id, { ao: !pane.indicators.ao })}
+              className={`h-6 rounded-lg px-1.5 text-[10px] font-semibold transition-colors ${
+                pane.indicators.ao
+                  ? 'bg-[var(--tv-up)]/18 text-[var(--tv-up)]'
+                  : 'text-[var(--tv-muted)] hover:bg-[var(--tv-hover)] hover:text-[var(--tv-text)]'
+              }`}
+              title={pane.indicators.ao ? 'Hide Awesome Oscillator' : 'Show Awesome Oscillator'}
+            >
+              AO
+            </button>
+            <button
+              type="button"
+              onClick={() => updatePaneIndicators(pane.id, { stochRsi: !pane.indicators.stochRsi })}
+              className={`h-6 rounded-lg px-1.5 text-[10px] font-semibold transition-colors ${
+                pane.indicators.stochRsi
+                  ? 'bg-[var(--tv-info)]/18 text-[var(--tv-info)]'
+                  : 'text-[var(--tv-muted)] hover:bg-[var(--tv-hover)] hover:text-[var(--tv-text)]'
+              }`}
+              title={pane.indicators.stochRsi ? 'Hide Stochastic RSI' : 'Show Stochastic RSI'}
+            >
+              SR
             </button>
           </div>
           <span className="hidden text-[11px] text-[var(--tv-muted)] lg:inline">
